@@ -1,0 +1,234 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BALL_RADIUS,
+  DIFFICULTY_PROFILES,
+  GOAL_HEIGHT,
+  PITCH_HALF_X,
+  PITCH_HALF_Z,
+  computeBotDecision,
+  computePassVelocity,
+  computeShotVelocity,
+  createFormationSlots,
+  createInitialBall,
+  createInitialPlayers,
+  detectGoal,
+  detectOutOfBounds,
+  evaluateMatchOutcome,
+  findBestPassTarget,
+} from './rules';
+import { deriveShortName } from './types';
+
+test('detectGoal identifies home and away goals and ignores over-bar or wide shots', () => {
+  assert.equal(detectGoal({ x: PITCH_HALF_X + BALL_RADIUS, y: 1.0, z: 0 }), 'home');
+  assert.equal(detectGoal({ x: -PITCH_HALF_X - BALL_RADIUS, y: 1.0, z: 2.0 }), 'away');
+  assert.equal(detectGoal({ x: PITCH_HALF_X + 0.5, y: GOAL_HEIGHT + 0.2, z: 0 }), null);
+  assert.equal(detectGoal({ x: PITCH_HALF_X + 0.5, y: 1.0, z: 5.5 }), null);
+  assert.equal(detectGoal({ x: 10, y: 0.24, z: 0 }), null);
+});
+
+test('detectOutOfBounds distinguishes throw-in, corner, and goal kick cleanly', () => {
+  // Sideline out touched by home -> throwin for away
+  const throwIn = detectOutOfBounds({
+    x: 5,
+    y: 0.24,
+    z: PITCH_HALF_Z + 0.5,
+    lastTouchTeam: 'home',
+  });
+  assert.equal(throwIn?.type, 'throwin');
+  assert.equal(throwIn?.awardedTeam, 'away');
+
+  // Endline out over away line touched by away defender -> corner for home
+  const corner = detectOutOfBounds({
+    x: PITCH_HALF_X + 0.5,
+    y: 0.5,
+    z: 8,
+    lastTouchTeam: 'away',
+  });
+  assert.equal(corner?.type, 'corner');
+  assert.equal(corner?.awardedTeam, 'home');
+
+  // Endline out over away line touched by home attacker -> goal kick for away
+  const goalKick = detectOutOfBounds({
+    x: PITCH_HALF_X + 0.5,
+    y: 0.5,
+    z: -8,
+    lastTouchTeam: 'home',
+  });
+  assert.equal(goalKick?.type, 'goalkick');
+  assert.equal(goalKick?.awardedTeam, 'away');
+
+  // Goal itself is NOT out of bounds
+  const isGoal = detectOutOfBounds({
+    x: PITCH_HALF_X + 0.5,
+    y: 1.0,
+    z: 0,
+    lastTouchTeam: 'home',
+  });
+  assert.equal(isGoal, null);
+});
+
+test('evaluateMatchOutcome resolves victory, defeat, and draw accurately', () => {
+  assert.equal(evaluateMatchOutcome({ homeScore: 3, awayScore: 1 }), 'victory');
+  assert.equal(evaluateMatchOutcome({ homeScore: 0, awayScore: 2 }), 'defeat');
+  assert.equal(evaluateMatchOutcome({ homeScore: 2, awayScore: 2 }), 'draw');
+});
+
+test('computeShotVelocity scales speed and loft within realistic calibrated range', () => {
+  const lowShot = computeShotVelocity(15, 0, 1, 0, 0.2, PITCH_HALF_X);
+  const highShot = computeShotVelocity(15, 0, 1, 0, 1.0, PITCH_HALF_X);
+
+  assert.ok(highShot.vx > lowShot.vx);
+  assert.ok(highShot.vy > lowShot.vy);
+  assert.ok(highShot.vx <= 23.5);
+});
+
+test('computePassVelocity leads moving receiver at calibrated speed', () => {
+  const vel = computePassVelocity(0, 0, 10, 0, 0, 5);
+  assert.ok(vel.vx > 0);
+  assert.ok(vel.vz > 0);
+  assert.ok(Math.hypot(vel.vx, vel.vz) <= 16);
+});
+
+test('findBestPassTarget picks open forward teammate over behind goalkeeper', () => {
+  const players = createInitialPlayers(3);
+  const homeMid = players.find((p) => p.team === 'home' && p.role === 'defender')!;
+  const homeTeammates = players.filter((p) => p.team === 'home');
+  const best = findBestPassTarget(homeMid, homeTeammates, 1, 0);
+  assert.ok(best !== null);
+  assert.equal(best.role, 'forward');
+});
+
+test('custom team formation & shortName derivation work cleanly', () => {
+  assert.equal(deriveShortName('Galatasaray SK'), 'GAS');
+  assert.equal(deriveShortName('Anadolu Yıldızları'), 'ANY');
+  assert.equal(deriveShortName('Kartal'), 'KAR');
+  const slots = createFormationSlots(4, 'home', 'attack');
+  assert.equal(slots.length, 4);
+});
+
+test('smart AI bots shoot when in range, dive as goalkeeper, and scale with difficulty', () => {
+  const players = createInitialPlayers(3);
+  const ball = createInitialBall();
+
+  const awayForward = players.find((p) => p.team === 'away' && p.role === 'forward')!;
+  awayForward.x = -16;
+  awayForward.z = 1;
+  ball.x = -16;
+  ball.z = 1;
+  ball.ownerId = awayForward.id;
+
+  const shootDecision = computeBotDecision(awayForward, players, ball, 'medium', true);
+  assert.equal(shootDecision.action, 'shoot');
+  assert.ok(shootDecision.shotPower > 0.5);
+
+  const homeGk = players.find((p) => p.team === 'home' && p.role === 'gk')!;
+  homeGk.z = -1.5;
+  ball.ownerId = null;
+  ball.x = -18;
+  ball.z = 2.4;
+  ball.vx = -22;
+  ball.vz = 1.0;
+
+  const gkDecision = computeBotDecision(homeGk, players, ball, 'hard', false);
+  assert.equal(gkDecision.action, 'dive');
+
+  assert.ok(DIFFICULTY_PROFILES.hard.botSpeedMultiplier > DIFFICULTY_PROFILES.easy.botSpeedMultiplier);
+});
+
+test('squad formations support 5v5, 7v7, 11v11 and coop/versus 2-player slots', () => {
+  const f11 = createFormationSlots(11, 'home', 'balanced');
+  assert.equal(f11.length, 11);
+
+  const coopPlayers = createInitialPlayers(7, 'balanced', 'balanced', 'coop');
+  assert.equal(coopPlayers.length, 14);
+  const homeHumans = coopPlayers.filter((p) => p.team === 'home' && p.isHumanControlled);
+  assert.equal(homeHumans.length, 2);
+  assert.ok(homeHumans.some((p) => p.humanSlot === 1));
+  assert.ok(homeHumans.some((p) => p.humanSlot === 2));
+
+  const versusPlayers = createInitialPlayers(5, 'attack', 'defense', 'versus');
+  assert.equal(versusPlayers.length, 10);
+  const p1 = versusPlayers.find((p) => p.humanSlot === 1);
+  const p2 = versusPlayers.find((p) => p.humanSlot === 2);
+  assert.equal(p1?.team, 'home');
+  assert.equal(p2?.team, 'away');
+});
+
+test('FIFA goalkeeper holds calm angle-bisector zone and off-ball bots do not clump', () => {
+  const players = createInitialPlayers(5, 'balanced', 'balanced', 'solo');
+  const ball = createInitialBall();
+  ball.x = 12;
+  ball.z = 8;
+
+  const homeGk = players.find((p) => p.team === 'home' && p.role === 'gk')!;
+  const gkDecision = computeBotDecision(homeGk, players, ball, 'medium', false);
+  // GK stays near own goal box on angle bisector instead of sprinting into midfield
+  assert.ok(gkDecision.targetX < -PITCH_HALF_X + 3.5);
+
+  const homeDef = players.find((p) => p.team === 'home' && p.role === 'defender')!;
+  const defDecision = computeBotDecision(homeDef, players, ball, 'medium', false);
+  assert.ok(defDecision.targetX < ball.x - 4);
+});
+
+test('bots actively pass forward or laterally when open or after holding ball', () => {
+  const players = createInitialPlayers(5, 'balanced', 'balanced', 'solo');
+  const ball = createInitialBall();
+
+  // Away defender holds the ball in own half for 0.6s -> should pass to open midfielder/forward
+  const awayDef = players.find((p) => p.team === 'away' && p.role === 'defender')!;
+  awayDef.x = 17;
+  awayDef.z = 5;
+  awayDef.dribbleTimer = 0.65;
+  ball.x = awayDef.x;
+  ball.z = awayDef.z;
+  ball.ownerId = awayDef.id;
+
+  const passDecision = computeBotDecision(awayDef, players, ball, 'easy', true);
+  assert.equal(passDecision.action, 'pass');
+
+  // Pressured midfielder should pass cleanly to open forward
+  const awayMid = players.find((p) => p.team === 'away' && p.role === 'midfielder')!;
+  const homePresser = players.find((p) => p.team === 'home' && p.role === 'forward')!;
+  awayMid.x = 8;
+  awayMid.z = 0;
+  awayMid.dribbleTimer = 0.1;
+  homePresser.x = 5.5;
+  homePresser.z = 1.0;
+  ball.x = awayMid.x;
+  ball.z = awayMid.z;
+  ball.ownerId = awayMid.id;
+
+  const pressuredPass = computeBotDecision(awayMid, players, ball, 'medium', true);
+  assert.equal(pressuredPass.action, 'pass');
+});
+
+test('forward-aimed pass never turns backward and attacking striker drives toward goal', () => {
+  const players = createInitialPlayers(5, 'balanced', 'balanced', 'solo');
+  const ball = createInitialBall();
+
+  // Home striker is furthest forward, facing +X toward away goal; teammates are all behind
+  const homeForward = players.find((p) => p.team === 'home' && p.role === 'forward')!;
+  homeForward.x = 12;
+  homeForward.z = 0;
+  const homeTeammates = players.filter((p) => p.team === 'home');
+
+  // With forward cone minAlignment = 0.12, should return null rather than picking a defender behind
+  const forwardTarget = findBestPassTarget(homeForward, homeTeammates, 1, 0, [], 0.12);
+  assert.equal(forwardTarget, null);
+
+  // When away striker is dribbling cleanly toward home goal at x = -8, they should not turn back to pass
+  const awayForward = players.find((p) => p.team === 'away' && p.role === 'forward')!;
+  awayForward.x = 4;
+  awayForward.z = 0;
+  awayForward.dribbleTimer = 1.2;
+  ball.x = awayForward.x;
+  ball.z = awayForward.z;
+  ball.ownerId = awayForward.id;
+
+  const decision = computeBotDecision(awayForward, players, ball, 'medium', true);
+  assert.notEqual(decision.action, 'pass');
+});
+
+
+

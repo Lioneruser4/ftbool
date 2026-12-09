@@ -1,11 +1,16 @@
-<div align="center">
+# Saha 3D Futbol
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Three.js ile geliştirilmiş, akıllı botlara sahip, gerçekçi insan animasyonlu ve GitHub Pages uyumlu tek sayfa 3D futbol oyunu.
 
-  <h1>Built with AI Studio</h2>
+## Özellikler
+- **Gerçekçi 3D Oyuncular & Stadyum:** Anatomik orantılı oyuncular, koşma/depar/zıplama/şut/pas/kaleci kurtarış ve gol sevinç animasyonları.
+- **Takım Kur & Özelleştir:** Kendi takım adını, kısaltmasını, forma/şort rengini ve dizilişini (`Dengeli`, `Hücum`, `Savunma`) belirle.
+- **Gerçek Futbol Kuralları:** Taç atışı, korner, kale vuruşu ve kale ağları ile sorunsuz top fiziği.
+- **Çoklu Dokunmatik & Tam Ekran:** Mobil/tablet cihazlarda aynı anda 2–3 parmakla (koşarken pas/şut/zıplama) oynama ve tek tuşla yan ekran tam ekran modu.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## GitHub Pages (`github.io`) Yayına Alma
+Bu proje `.github/workflows/deploy.yml` ve `vite.config.ts` (`base: './'`) ile doğrudan GitHub Pages'e hazırdır:
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+1. Kodları GitHub'da yeni bir depoya (`main` dalına) gönderin.
+2. GitHub deponuzda **Settings → Pages → Source** bölümünden **GitHub Actions** seçeneğini işaretleyin.
+3. Workflow tamamlandığında oyununuz `https://<kullanici-adin>.github.io/<depo-adin>/` adresinde açılacaktır.

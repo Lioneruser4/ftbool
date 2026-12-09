@@ -1,0 +1,6 @@
+{
+  "name": "Saha 3D Futbol",
+  "description": "Akıllı botlarla 3D gerçekçi futbol oyunu. Lobi, maç ve oyun ayarları, şut/pas/zıplama animasyonları ve gol kutlamaları.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
