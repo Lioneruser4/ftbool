@@ -26,6 +26,38 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          // Mirror production build into docs/ for GitHub Pages "Deploy from a branch" (/ or /docs)
+          const docsDir = path.resolve(__dirname, 'docs');
+          const distHtmlPath = path.join(distDir, 'index.html');
+          if (fs.existsSync(distDir) && fs.existsSync(distHtmlPath)) {
+            fs.rmSync(docsDir, {recursive: true, force: true});
+            fs.cpSync(distDir, docsDir, {recursive: true, force: true});
+            const html = fs.readFileSync(distHtmlPath, 'utf8');
+            const jsMatch = html.match(/src=["'](\.\/assets\/[^"']+\.js)["']/);
+            const cssMatch = html.match(/href=["'](\.\/assets\/[^"']+\.css)["']/);
+            if (jsMatch) {
+              const bootLines = [
+                '(function () {',
+                '  window.__SAHA_MOUNTED__ = true;',
+              ];
+              if (cssMatch) {
+                bootLines.push(
+                  '  var l = document.createElement("link");',
+                  '  l.rel = "stylesheet";',
+                  `  l.href = "./docs/${cssMatch[1].replace(/^\.\//, '')}";`,
+                  '  document.head.appendChild(l);',
+                );
+              }
+              bootLines.push(
+                '  var s = document.createElement("script");',
+                '  s.type = "module";',
+                `  s.src = "./docs/${jsMatch[1].replace(/^\.\//, '')}";`,
+                '  document.body.appendChild(s);',
+                '})();',
+              );
+              fs.writeFileSync(path.join(docsDir, 'boot.js'), bootLines.join('\n'));
+            }
+          }
         },
       },
     ],

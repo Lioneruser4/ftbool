@@ -9,8 +9,8 @@ Three.js ile geliştirilmiş, akıllı botlara sahip, gerçekçi insan animasyon
 - **Çoklu Dokunmatik & Tam Ekran:** Mobil/tablet cihazlarda aynı anda 2–3 parmakla (koşarken pas/şut/zıplama) oynama ve tek tuşla yan ekran tam ekran modu.
 
 ## GitHub Pages (`github.io`) Yayına Alma
-Bu proje `.github/workflows/deploy.yml` ve `vite.config.ts` (`base: './'`) ile doğrudan GitHub Pages'e hazırdır:
+Bu proje hem **Deploy from a branch** (`/ (root)` veya `/docs`) hem de **GitHub Actions** ile doğrudan GitHub Pages'e hazırdır:
 
-1. Kodları GitHub'da yeni bir depoya (`main` dalına) gönderin.
-2. GitHub deponuzda **Settings → Pages → Source** bölümünden **GitHub Actions** seçeneğini işaretleyin.
-3. Workflow tamamlandığında oyununuz `https://<kullanici-adin>.github.io/<depo-adin>/` adresinde açılacaktır.
+1. Kodları GitHub'da deponuza (`main` dalına) gönderin.
+2. GitHub deponuzda **Settings → Pages** bölümünden **Deploy from a branch** (`main` → `/ (root)` veya `/docs`) ya da **GitHub Actions** seçeneğini seçin.
+3. Sayfa yayınlandığında oyununuz `https://<kullanici-adin>.github.io/<depo-adin>/` adresinde açılacaktır.
