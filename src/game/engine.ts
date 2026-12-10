@@ -819,8 +819,8 @@ export class FootballEngine {
           }
         }
       } else {
-        // Only pass to a teammate in the intended aim direction (never spin around backward!)
-        mate = findBestPassTarget(player, teammates, dirX, dirZ, opponents, 0.12);
+        // Pass to a teammate in the forward/lateral aim hemisphere (never spin around backward!)
+        mate = findBestPassTarget(player, teammates, dirX, dirZ, opponents, 0.02);
       }
 
       const tx = mate ? mate.x : targetX ?? player.x + dirX * 11;
@@ -996,23 +996,40 @@ export class FootballEngine {
       }
     }
 
-    // Pick 1 presser per team for bots (prevents all bots clumping on the ball)
+    // Pick at most 1 defending/loose-ball presser per team; NEVER chase your own teammate with the ball!
+    const currentBallOwner = this.ball.ownerId
+      ? this.players.find((o) => o.id === this.ball.ownerId)
+      : undefined;
     const chaserByTeam: Record<'home' | 'away', string | null> = {
       home: null,
       away: null,
     };
     (['home', 'away'] as const).forEach((team) => {
-      let bestId: string | null = null;
-      let bestD = Infinity;
+      if (currentBallOwner && currentBallOwner.team === team) {
+        chaserByTeam[team] = null;
+        return;
+      }
+
+      let bestBotId: string | null = null;
+      let bestBotDist = Infinity;
+      let closestHumanDist = Infinity;
       for (const p of this.players) {
-        if (p.team !== team || p.role === 'gk' || p.isHumanControlled) continue;
+        if (p.team !== team || p.role === 'gk') continue;
         const d = Math.hypot(this.ball.x - p.x, this.ball.z - p.z);
-        if (d < bestD) {
-          bestD = d;
-          bestId = p.id;
+        if (p.isHumanControlled) {
+          if (d < closestHumanDist) closestHumanDist = d;
+        } else if (d < bestBotDist) {
+          bestBotDist = d;
+          bestBotId = p.id;
         }
       }
-      chaserByTeam[team] = bestId;
+
+      // If a human player is already closer to a loose ball (or right on it), let teammates spread into pass lanes
+      if (!currentBallOwner && closestHumanDist < Math.min(bestBotDist + 1.2, 4.5)) {
+        chaserByTeam[team] = null;
+      } else {
+        chaserByTeam[team] = bestBotId;
+      }
     });
 
     const diffProfile = DIFFICULTY_PROFILES[this.matchSettings.difficulty];

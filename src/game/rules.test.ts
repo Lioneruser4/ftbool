@@ -230,5 +230,53 @@ test('forward-aimed pass never turns backward and attacking striker drives towar
   assert.notEqual(decision.action, 'pass');
 });
 
+test('off-ball teammates sprint ahead toward goal for passes instead of trailing behind carrier', () => {
+  // 3v3: human forward carries ball at x = 8, z = 3 -> teammate (#4) must sprint ahead toward +X goal in open lane
+  const players3 = createInitialPlayers(3, 'balanced', 'balanced', 'solo');
+  const ball3 = createInitialBall();
+  const humanFwd = players3.find((p) => p.team === 'home' && p.role === 'forward')!;
+  const mate3 = players3.find((p) => p.team === 'home' && p.role === 'defender')!;
+  humanFwd.x = 8;
+  humanFwd.z = 3;
+  ball3.x = 8;
+  ball3.z = 3;
+  ball3.ownerId = humanFwd.id;
+  ball3.lastTouchTeam = 'home';
+
+  // Even if isTeamChaser flag were true, teammate of ball owner must NOT chase the carrier
+  const mate3Decision = computeBotDecision(mate3, players3, ball3, 'medium', true);
+  assert.ok(mate3Decision.targetX > humanFwd.x + 4, `expected targetX ahead of carrier, got ${mate3Decision.targetX}`);
+  assert.ok(mate3Decision.targetZ < 0, `expected opposite flank lane (< 0), got ${mate3Decision.targetZ}`);
+
+  // 5v5: human forward at x = 6, z = 0 -> primary runner (midfielder #8) pushes ahead of ball
+  const players5 = createInitialPlayers(5, 'balanced', 'balanced', 'solo');
+  const ball5 = createInitialBall();
+  const fwd5 = players5.find((p) => p.team === 'home' && p.role === 'forward')!;
+  const mid5 = players5.find((p) => p.team === 'home' && p.role === 'midfielder')!;
+  fwd5.x = 6;
+  fwd5.z = 0;
+  ball5.x = 6;
+  ball5.z = 0;
+  ball5.ownerId = fwd5.id;
+  ball5.lastTouchTeam = 'home';
+
+  const mid5Decision = computeBotDecision(mid5, players5, ball5, 'medium', false);
+  assert.ok(mid5Decision.targetX > fwd5.x + 4, `expected mid targetX ahead of ball, got ${mid5Decision.targetX}`);
+
+  // Symmetric check for away team attacking toward -X
+  const awayFwd = players3.find((p) => p.team === 'away' && p.role === 'forward')!;
+  const awayMate = players3.find((p) => p.team === 'away' && p.role === 'defender')!;
+  awayFwd.x = -8;
+  awayFwd.z = -3;
+  ball3.x = -8;
+  ball3.z = -3;
+  ball3.ownerId = awayFwd.id;
+  ball3.lastTouchTeam = 'away';
+
+  const awayMateDecision = computeBotDecision(awayMate, players3, ball3, 'medium', false);
+  assert.ok(awayMateDecision.targetX < awayFwd.x - 4, `expected away runner ahead toward -X goal, got ${awayMateDecision.targetX}`);
+});
+
+
 
 

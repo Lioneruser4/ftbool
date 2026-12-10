@@ -711,13 +711,16 @@ export function computeBotDecision(
     ? allPlayers.find((p) => p.id === ball.ownerId)
     : undefined;
 
-  if (isTeamChaser) {
-    let targetX = ball.x + ball.vx * 0.2;
-    let targetZ = ball.z + ball.vz * 0.2;
+  // Never let an off-ball teammate chase the ball when their own team already has possession
+  const teamOwnsBall = ballOwner !== undefined && ballOwner.team === bot.team;
+
+  if (isTeamChaser && !teamOwnsBall) {
+    let targetX = ball.x + ball.vx * 0.22;
+    let targetZ = ball.z + ball.vz * 0.22;
 
     if (ballOwner && ballOwner.team !== bot.team && distToBall > 1.65) {
       // Position goal-side between ball carrier and own goal
-      targetX = ball.x - attackDir * 1.05;
+      targetX = ball.x - attackDir * 1.1;
       targetZ = ball.z * 0.92;
     }
 
@@ -730,7 +733,7 @@ export function computeBotDecision(
     return {
       moveX: d > 0.35 ? dx / d : 0,
       moveZ: d > 0.35 ? dz / d : 0,
-      sprint: d > 4.2 && bot.stamina > 24,
+      sprint: d > 3.8 && bot.stamina > 24,
       jump: false,
       action: 'none',
       targetX,
@@ -739,54 +742,141 @@ export function computeBotDecision(
     };
   }
 
-  // Off-ball FIFA tactical positioning: zonal blocks + diagonal attacking support runs
-  const teamHasBall = ballOwner !== undefined && ballOwner.team === bot.team;
-  let anchorX = bot.homeX;
+  // Off-ball FIFA tactical positioning using symmetric attacking-frame coordinates
+  // (progress: -28 = own goal, +28 = opponent goal)
+  const teamHasBall =
+    teamOwnsBall ||
+    (ballOwner === undefined && !isTeamChaser && ball.lastTouchTeam === bot.team);
+
+  const carrier = ballOwner && ballOwner.team === bot.team ? ballOwner : null;
+  const refX = carrier ? carrier.x : ball.x;
+  const refZ = carrier ? carrier.z : ball.z;
+  const ballProgress = refX * attackDir;
+  const homeProgress = bot.homeX * attackDir;
+
+  let targetProgress = homeProgress;
   let anchorZ = bot.homeZ;
 
   if (teamHasBall) {
-    if (bot.role === 'forward') {
-      // Make diagonal forward runs into open half-space away from ball Z
-      anchorX = Math.max(
-        -PITCH_HALF_X + 4,
-        Math.min(PITCH_HALF_X - 4, Math.max(bot.homeX, ball.x * attackDir) * attackDir + attackDir * 6.5),
+    const offBallOutfielders = allPlayers
+      .filter(
+        (p) =>
+          p.team === bot.team &&
+          p.role !== 'gk' &&
+          p.id !== (carrier?.id ?? ''),
+      )
+      .sort((a, b) => {
+        const diff = b.homeX * attackDir - a.homeX * attackDir;
+        if (Math.abs(diff) > 0.25) return diff;
+        return a.id.localeCompare(b.id);
+      });
+    const runnerRank = Math.max(
+      0,
+      offBallOutfielders.findIndex((p) => p.id === bot.id),
+    );
+    const oppositeSide = refZ >= 0 ? -1 : 1;
+
+    if (runnerRank === 0) {
+      // Primary attacking runner ALWAYS sprints ahead of the ball toward goal in an open lane
+      targetProgress = Math.min(
+        PITCH_HALF_X - 3.2,
+        Math.max(homeProgress + 10.5, ballProgress + 8.5),
       );
-      const laneShift = Math.abs(ball.z - bot.homeZ) < 4 ? (bot.homeZ >= 0 ? 4.5 : -4.5) : 0;
-      anchorZ = bot.homeZ * 0.78 + laneShift;
+      const wideLane = Math.max(5.8, Math.abs(bot.homeZ) * 0.9);
+      if (ballProgress > 16) {
+        // Back-post / penalty spot cutback target when carrier nears goal
+        targetProgress = PITCH_HALF_X - 4.2;
+        anchorZ = oppositeSide * 5.2;
+      } else {
+        anchorZ = oppositeSide * Math.min(PITCH_HALF_Z - 2.6, wideLane);
+      }
+    } else if (runnerRank === 1 && bot.role !== 'defender') {
+      // Second attacking midfielder/winger pushes ahead/level on opposite flank for triangles
+      targetProgress = Math.min(
+        PITCH_HALF_X - 5.2,
+        Math.max(homeProgress + 8.0, ballProgress + 5.2),
+      );
+      const wingSide = -oppositeSide;
+      anchorZ =
+        Math.abs(refZ - wingSide * 7.2) < 4.5
+          ? oppositeSide * 10.5
+          : wingSide * Math.max(5.5, Math.abs(bot.homeZ) * 0.95);
+    } else if (bot.role === 'forward') {
+      targetProgress = Math.min(
+        PITCH_HALF_X - 3.5,
+        Math.max(homeProgress + 8.5, ballProgress + 7.2),
+      );
+      const naturalSide = bot.homeZ !== 0 ? Math.sign(bot.homeZ) : oppositeSide;
+      anchorZ =
+        Math.abs(refZ - naturalSide * 6.5) < 4.2
+          ? oppositeSide * 7.8
+          : naturalSide * Math.max(5.5, Math.abs(bot.homeZ) * 0.9);
     } else if (bot.role === 'midfielder') {
-      anchorX = bot.homeX + ball.x * 0.42 + attackDir * 3.8;
-      anchorZ = bot.homeZ * 0.82 + ball.z * 0.22;
+      targetProgress = Math.min(
+        PITCH_HALF_X - 6.8,
+        Math.max(homeProgress + 6.5, ballProgress + 2.2),
+      );
+      anchorZ =
+        Math.abs(refZ - bot.homeZ) < 3.8
+          ? bot.homeZ + oppositeSide * 4.8
+          : bot.homeZ * 0.9;
     } else {
-      // Defenders push up moderately to support midfield while protecting counter-attack
-      anchorX = bot.homeX + Math.max(-4, Math.min(8, ball.x * attackDir * 0.35)) * attackDir;
-      anchorZ = bot.homeZ * 0.72 + ball.z * 0.28;
+      // Defenders push up to support midfield & offer outlet while guarding counter-attacks
+      targetProgress = Math.min(
+        PITCH_HALF_X - 11.5,
+        Math.max(homeProgress + 4.5, ballProgress - 6.5),
+      );
+      anchorZ = bot.homeZ * 0.78 + refZ * 0.22;
+    }
+
+    // Never sit directly behind or within 4.5m on top of the ball carrier
+    const candX = targetProgress * attackDir;
+    const dToCarrier = Math.hypot(candX - refX, anchorZ - refZ);
+    if (dToCarrier < 4.8) {
+      targetProgress = Math.min(PITCH_HALF_X - 3.4, targetProgress + 4.0);
+      anchorZ += (anchorZ >= refZ ? 1 : -1) * 4.5;
     }
   } else {
     // Compact defensive shape shifted toward ball lane
     if (bot.role === 'defender') {
-      anchorX = bot.homeX + Math.min(2, ball.x * attackDir * 0.25) * attackDir - attackDir * 2.2;
+      targetProgress = homeProgress + Math.min(2.5, ballProgress * 0.28) - 2.2;
       anchorZ = bot.homeZ * 0.65 + ball.z * 0.38;
     } else if (bot.role === 'midfielder') {
-      anchorX = bot.homeX + ball.x * 0.32 - attackDir * 2.6;
+      targetProgress = homeProgress + ballProgress * 0.34 - 2.4;
       anchorZ = bot.homeZ * 0.72 + ball.z * 0.32;
     } else {
-      // Forward stays as outlet / moderate press trigger
-      anchorX = bot.homeX + ball.x * 0.24 - attackDir * 1.8;
-      anchorZ = bot.homeZ * 0.8 + ball.z * 0.2;
+      // Forward stays ahead as counter-attack outlet
+      targetProgress = Math.max(homeProgress + ballProgress * 0.28, ballProgress + 1.8);
+      anchorZ = bot.homeZ * 0.8 + (ball.z >= 0 ? -3.2 : 3.2);
     }
   }
 
-  anchorX = Math.max(-PITCH_HALF_X + 3.2, Math.min(PITCH_HALF_X - 3.2, anchorX));
-  anchorZ = Math.max(-PITCH_HALF_Z + 2.0, Math.min(PITCH_HALF_Z - 2.0, anchorZ));
+  let anchorX = targetProgress * attackDir;
+
+  // Repel slightly from other teammates' target zones so bots spread out cleanly
+  for (const mate of teammates) {
+    if (mate.role === 'gk') continue;
+    const mdx = anchorX - mate.x;
+    const mdz = anchorZ - mate.z;
+    const md = Math.hypot(mdx, mdz);
+    if (md > 0.01 && md < 3.4) {
+      const push = (3.4 - md) * 0.65;
+      anchorX += (mdx / md) * push;
+      anchorZ += (mdz / md) * push;
+    }
+  }
+
+  anchorX = Math.max(-PITCH_HALF_X + 3.0, Math.min(PITCH_HALF_X - 3.0, anchorX));
+  anchorZ = Math.max(-PITCH_HALF_Z + 1.8, Math.min(PITCH_HALF_Z - 1.8, anchorZ));
 
   const dx = anchorX - bot.x;
   const dz = anchorZ - bot.z;
   const d = Math.hypot(dx, dz);
 
   return {
-    moveX: d > 0.95 ? dx / d : 0,
-    moveZ: d > 0.95 ? dz / d : 0,
-    sprint: d > 7.5 && bot.stamina > 35 && profile.reactionRate > 0.7,
+    moveX: d > 0.75 ? dx / d : 0,
+    moveZ: d > 0.75 ? dz / d : 0,
+    sprint: d > 5.0 && bot.stamina > 28 && profile.reactionRate >= 0.65,
     jump: false,
     action: 'none',
     targetX: anchorX,
