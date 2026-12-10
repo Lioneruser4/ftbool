@@ -50,6 +50,9 @@ const SET_PIECE_LABELS: Record<string, string> = {
   throwin: 'TAÇ ATIŞI',
   corner: 'KORNER',
   goalkick: 'KALE VURUŞU',
+  freekick: 'SERBEST VURUŞ',
+  penalty: 'PENALTI',
+  offside: 'OFSAYT',
 };
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -307,16 +310,23 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
-      {/* Out-of-bounds Set Piece Callout Banner (Taç / Korner / Kale Vuruşu) */}
+      {/* Set Piece Callout Banner (Taç / Korner / Kale Vuruşu / Serbest Vuruş / Penaltı / Ofsayt) */}
       {hud.setPieceBanner && !hud.goalBanner && (
         <div className="fixed inset-x-0 top-14 sm:top-16 flex justify-center pointer-events-none px-4">
-          <div className="bg-[#0c131f]/95 border border-sky-400/70 rounded-lg px-5 py-2 text-center shadow-xl">
-            <span className="font-display text-lg sm:text-xl font-extrabold tracking-wide text-sky-300">
-              {SET_PIECE_LABELS[hud.setPieceBanner.type] || 'DURAN TOP'}
-            </span>
-            <span className="text-xs sm:text-sm font-semibold text-white ml-2">
-              · {hud.setPieceBanner.teamName}
-            </span>
+          <div className="bg-[#0c131f]/95 border border-sky-400/70 rounded-lg px-4 sm:px-5 py-2 text-center shadow-xl">
+            <div className="flex items-center justify-center flex-wrap gap-x-2">
+              <span className="font-display text-base sm:text-xl font-extrabold tracking-wide text-sky-300">
+                {SET_PIECE_LABELS[hud.setPieceBanner.type] || 'DURAN TOP'}
+              </span>
+              <span className="text-xs sm:text-sm font-semibold text-white">
+                · {hud.setPieceBanner.teamName}
+              </span>
+            </div>
+            {hud.setPieceBanner.hint && (
+              <div className="text-[11px] sm:text-xs font-medium text-emerald-300 mt-0.5">
+                {hud.setPieceBanner.hint}
+              </div>
+            )}
           </div>
         </div>
       )}

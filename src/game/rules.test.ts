@@ -15,7 +15,10 @@ import {
   detectGoal,
   detectOutOfBounds,
   evaluateMatchOutcome,
+  evaluateTackleFoul,
   findBestPassTarget,
+  findOffsidePlayerIds,
+  isInsidePenaltyBox,
 } from './rules';
 import { deriveShortName } from './types';
 
@@ -275,6 +278,34 @@ test('off-ball teammates sprint ahead toward goal for passes instead of trailing
 
   const awayMateDecision = computeBotDecision(awayMate, players3, ball3, 'medium', false);
   assert.ok(awayMateDecision.targetX < awayFwd.x - 4, `expected away runner ahead toward -X goal, got ${awayMateDecision.targetX}`);
+});
+
+test('realistic football rules detect offside, penalty box, and reckless rear fouls', () => {
+  assert.equal(isInsidePenaltyBox(PITCH_HALF_X - 4, 2, 'away'), true);
+  assert.equal(isInsidePenaltyBox(0, 0, 'away'), false);
+  assert.equal(isInsidePenaltyBox(-PITCH_HALF_X + 4, -3, 'home'), true);
+
+  const players = createInitialPlayers(5, 'balanced', 'balanced', 'solo');
+  const homeMid = players.find((p) => p.team === 'home' && p.role === 'midfielder')!;
+  const homeFwd = players.find((p) => p.team === 'home' && p.role === 'forward')!;
+  homeMid.x = 6;
+  // Away defenders sit around x = 17, GK at x = 26 -> second-last opponent is 17
+  homeFwd.x = 22;
+  const offsides = findOffsidePlayerIds(
+    homeMid,
+    players.filter((p) => p.team === 'home'),
+    players.filter((p) => p.team === 'away'),
+    homeMid.x,
+  );
+  assert.ok(offsides.includes(homeFwd.id));
+
+  // Reckless rear challenge inside away penalty box -> penalty!
+  const carrier = { x: PITCH_HALF_X - 4, z: 1, facing: 0, team: 'home' as const };
+  const tackler = { x: PITCH_HALF_X - 5, z: 1, vx: 6.5, vz: 0, team: 'away' as const };
+  assert.equal(evaluateTackleFoul(tackler, carrier, 6.5, 0.1), 'penalty');
+  // Clean frontal tackle -> no foul
+  const frontTackler = { x: PITCH_HALF_X - 3, z: 1, vx: -6.5, vz: 0, team: 'away' as const };
+  assert.equal(evaluateTackleFoul(frontTackler, carrier, 6.5, 0.1), null);
 });
 
 

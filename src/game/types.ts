@@ -54,6 +54,7 @@ export type PlayerAnimState =
   | 'jump'
   | 'pass'
   | 'shoot'
+  | 'throwin'
   | 'dive'
   | 'celebrate';
 
@@ -116,7 +117,13 @@ export interface GoalEvent {
   isOwnGoal: boolean;
 }
 
-export type SetPieceType = 'throwin' | 'corner' | 'goalkick';
+export type SetPieceType =
+  | 'throwin'
+  | 'corner'
+  | 'goalkick'
+  | 'freekick'
+  | 'penalty'
+  | 'offside';
 
 export interface SetPieceEvent {
   type: SetPieceType;
@@ -124,6 +131,8 @@ export interface SetPieceEvent {
   teamName: string;
   restartX: number;
   restartZ: number;
+  isHumanTurn?: boolean;
+  hint?: string;
 }
 
 export interface HudSnapshot {

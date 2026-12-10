@@ -23,6 +23,9 @@ export const GOAL_DEPTH = 2.4;
 export const BALL_RADIUS = 0.24;
 export const PLAYER_RADIUS = 0.42;
 export const GRAVITY = 18.5;
+export const PENALTY_BOX_DEPTH = 9.5;
+export const PENALTY_BOX_HALF_Z = GOAL_WIDTH * 1.15; // 9.66
+export const PENALTY_SPOT_DIST = 6.6;
 
 export interface DifficultyProfile {
   botSpeedMultiplier: number;
@@ -248,10 +251,10 @@ export function detectOutOfBounds(
   const lastTeam: TeamId = ball.lastTouchTeam ?? 'home';
   const awardedTeam: TeamId = lastTeam === 'home' ? 'away' : 'home';
 
-  // Sideline (Taç Atışı)
+  // Sideline (Taç Atışı — ball sits cleanly on touchline, thrower throws in from outside)
   if (Math.abs(ball.z) > PITCH_HALF_Z + BALL_RADIUS * 1.1) {
     const clampedX = Math.max(-PITCH_HALF_X + 1.5, Math.min(PITCH_HALF_X - 1.5, ball.x));
-    const edgeZ = Math.sign(ball.z) * (PITCH_HALF_Z - 0.6);
+    const edgeZ = Math.sign(ball.z) * PITCH_HALF_Z;
     return {
       type: 'throwin',
       awardedTeam,
@@ -289,6 +292,70 @@ export function detectOutOfBounds(
   }
 
   return null;
+}
+
+export function isInsidePenaltyBox(
+  x: number,
+  z: number,
+  defendingTeam: TeamId,
+): boolean {
+  if (Math.abs(z) > PENALTY_BOX_HALF_Z) return false;
+  if (defendingTeam === 'home') {
+    return x <= -PITCH_HALF_X + PENALTY_BOX_DEPTH;
+  }
+  return x >= PITCH_HALF_X - PENALTY_BOX_DEPTH;
+}
+
+/**
+ * Evaluates whether a tackle challenge is a reckless rear foul (free kick or penalty).
+ */
+export function evaluateTackleFoul(
+  tackler: Pick<PlayerSim, 'x' | 'z' | 'vx' | 'vz' | 'team'>,
+  carrier: Pick<PlayerSim, 'x' | 'z' | 'facing' | 'team'>,
+  closingSpeed: number,
+  randomRoll = 0.5,
+): 'penalty' | 'freekick' | null {
+  if (tackler.team === carrier.team) return null;
+  const toCarrierX = carrier.x - tackler.x;
+  const toCarrierZ = carrier.z - tackler.z;
+  const dist = Math.hypot(toCarrierX, toCarrierZ) || 1;
+  const carrierFwdX = Math.cos(carrier.facing);
+  const carrierFwdZ = Math.sin(carrier.facing);
+  // Tackler coming directly from behind the carrier's back
+  const behindAlignment = (toCarrierX / dist) * carrierFwdX + (toCarrierZ / dist) * carrierFwdZ;
+  if (behindAlignment > 0.68 && closingSpeed > 5.8 && randomRoll < 0.34) {
+    return isInsidePenaltyBox(carrier.x, carrier.z, tackler.team)
+      ? 'penalty'
+      : 'freekick';
+  }
+  return null;
+}
+
+/**
+ * Returns IDs of teammates standing in an offside position at the moment a forward pass is kicked.
+ */
+export function findOffsidePlayerIds(
+  passer: Pick<PlayerSim, 'id' | 'team'>,
+  teammates: Array<Pick<PlayerSim, 'id' | 'role' | 'x'>>,
+  opponents: Array<Pick<PlayerSim, 'x'>>,
+  ballX: number,
+): string[] {
+  const attackDir = passer.team === 'home' ? 1 : -1;
+  const oppProgress = opponents
+    .map((o) => o.x * attackDir)
+    .sort((a, b) => b - a);
+  const secondLastOpp = oppProgress.length >= 2 ? oppProgress[1] : PITCH_HALF_X - 1;
+  const ballProg = ballX * attackDir;
+
+  const offsideIds: string[] = [];
+  for (const mate of teammates) {
+    if (mate.id === passer.id || mate.role === 'gk') continue;
+    const prog = mate.x * attackDir;
+    if (prog > 0.5 && prog > ballProg + 0.7 && prog > secondLastOpp + 0.95) {
+      offsideIds.push(mate.id);
+    }
+  }
+  return offsideIds;
 }
 
 export type MatchOutcome = 'victory' | 'defeat' | 'draw';
@@ -572,7 +639,7 @@ export function computeBotDecision(
     }
 
     const oppGk = opponents.find((o) => o.role === 'gk');
-    const bestCornerZ = oppGk && oppGk.z > 0 ? -2.6 : 2.6;
+    const bestCornerZ = oppGk && oppGk.z > 0 ? -3.0 : 3.0;
 
     const shotBlockedClose = isPassingLaneBlocked(
       bot.x,
@@ -829,6 +896,18 @@ export function computeBotDecision(
       anchorZ = bot.homeZ * 0.78 + refZ * 0.22;
     }
 
+    // Smart FIFA offside awareness: stay level with 2nd-last defender (or ball) so runs stay onside
+    const oppSorted = opponents
+      .map((o) => o.x * attackDir)
+      .sort((a, b) => b - a);
+    const offsideLine = Math.max(
+      ballProgress,
+      oppSorted.length >= 2 ? oppSorted[1] - 0.35 : PITCH_HALF_X - 2,
+    );
+    if (targetProgress > 0.5) {
+      targetProgress = Math.min(targetProgress, Math.max(ballProgress + 2.5, offsideLine));
+    }
+
     // Never sit directly behind or within 4.5m on top of the ball carrier
     const candX = targetProgress * attackDir;
     const dToCarrier = Math.hypot(candX - refX, anchorZ - refZ);
@@ -837,10 +916,21 @@ export function computeBotDecision(
       anchorZ += (anchorZ >= refZ ? 1 : -1) * 4.5;
     }
   } else {
-    // Compact defensive shape shifted toward ball lane
+    // Compact defensive shape + smart marking of nearby opponent attackers
     if (bot.role === 'defender') {
       targetProgress = homeProgress + Math.min(2.5, ballProgress * 0.28) - 2.2;
       anchorZ = bot.homeZ * 0.65 + ball.z * 0.38;
+      // Track dangerous runner in defender's zone goal-side
+      const danger = opponents.find(
+        (o) =>
+          o.role !== 'gk' &&
+          o.x * attackDir < 2 &&
+          Math.abs(o.z - bot.homeZ) < 6.5,
+      );
+      if (danger) {
+        targetProgress = Math.min(targetProgress, danger.x * attackDir - 1.2);
+        anchorZ = anchorZ * 0.55 + danger.z * 0.45;
+      }
     } else if (bot.role === 'midfielder') {
       targetProgress = homeProgress + ballProgress * 0.34 - 2.4;
       anchorZ = bot.homeZ * 0.72 + ball.z * 0.32;

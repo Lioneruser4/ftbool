@@ -280,6 +280,7 @@ export function createJerseyTorsoTexture(
 export function createHumanFaceTexture(
   skinColor: string,
   hairColor: string,
+  hasBeard = false,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -289,66 +290,82 @@ export function createHumanFaceTexture(
   ctx.fillStyle = skinColor;
   ctx.fillRect(0, 0, 256, 128);
 
-  // Subtle cheek/jaw anatomical shading
+  // Anatomical brow, cheekbone, and jawline shading
   const grad = ctx.createLinearGradient(0, 0, 0, 128);
-  grad.addColorStop(0, 'rgba(0,0,0,0.08)');
-  grad.addColorStop(0.5, 'rgba(255,255,255,0.03)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.16)');
+  grad.addColorStop(0, 'rgba(0,0,0,0.09)');
+  grad.addColorStop(0.38, 'rgba(255,255,255,0.05)');
+  grad.addColorStop(0.68, 'rgba(0,0,0,0.04)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.2)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 128);
 
-  // Back & top hairline coverage (front face sits around x=128)
+  // Back & side hairline + natural fade taper
   ctx.fillStyle = hairColor;
-  ctx.fillRect(0, 0, 68, 102);
-  ctx.fillRect(188, 0, 68, 102);
-  ctx.fillRect(0, 0, 256, 30);
+  ctx.fillRect(0, 0, 64, 102);
+  ctx.fillRect(192, 0, 64, 102);
+  ctx.fillRect(0, 0, 256, 26);
 
-  // Natural shaped hairline
   ctx.beginPath();
-  ctx.moveTo(64, 30);
-  ctx.quadraticCurveTo(128, 18, 192, 30);
-  ctx.lineTo(192, 0);
-  ctx.lineTo(64, 0);
+  ctx.moveTo(62, 26);
+  ctx.quadraticCurveTo(128, 15, 194, 26);
+  ctx.lineTo(194, 0);
+  ctx.lineTo(62, 0);
   ctx.closePath();
   ctx.fill();
 
-  // Natural eyebrows
+  // Sideburns
+  ctx.fillRect(74, 26, 8, 36);
+  ctx.fillRect(174, 26, 8, 36);
+
+  // Subtle realistic stubble / athletic beard on half the players
+  if (hasBeard) {
+    ctx.fillStyle = 'rgba(24, 24, 27, 0.16)';
+    ctx.beginPath();
+    ctx.moveTo(86, 68);
+    ctx.quadraticCurveTo(128, 124, 170, 68);
+    ctx.lineTo(170, 118);
+    ctx.lineTo(86, 118);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Natural athletic eyebrows
   ctx.strokeStyle = hairColor;
-  ctx.lineWidth = 3.2;
+  ctx.lineWidth = 2.6;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(101, 51);
-  ctx.quadraticCurveTo(111, 47, 120, 50);
+  ctx.moveTo(103, 50);
+  ctx.quadraticCurveTo(112, 47, 120, 50);
   ctx.moveTo(136, 50);
-  ctx.quadraticCurveTo(145, 47, 155, 51);
+  ctx.quadraticCurveTo(144, 47, 153, 50);
   ctx.stroke();
 
-  // Realistic small proportional eyes (sclera + iris)
-  [111, 145].forEach((ex) => {
+  // Realistic human eye proportions
+  [112, 144].forEach((ex) => {
     ctx.fillStyle = '#f8fafc';
     ctx.beginPath();
-    ctx.ellipse(ex, 58, 5.2, 3.0, 0, 0, Math.PI * 2);
+    ctx.ellipse(ex, 57, 4.4, 2.3, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#271c15';
+    ctx.fillStyle = '#291d16';
     ctx.beginPath();
-    ctx.arc(ex, 58, 2.3, 0, Math.PI * 2);
+    ctx.arc(ex, 57, 1.9, 0, Math.PI * 2);
     ctx.fill();
   });
 
-  // Subtle nose bridge & mouth shadow
-  ctx.strokeStyle = 'rgba(90,45,30,0.28)';
-  ctx.lineWidth = 2;
+  // Subtle nose shadow & natural mouth contour
+  ctx.strokeStyle = 'rgba(85,42,28,0.24)';
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(128, 56);
-  ctx.lineTo(126, 72);
-  ctx.lineTo(131, 73);
+  ctx.moveTo(128, 55);
+  ctx.lineTo(126, 71);
+  ctx.lineTo(130, 72);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(130,65,55,0.45)';
-  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = 'rgba(115,55,48,0.42)';
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(119, 86);
-  ctx.quadraticCurveTo(128, 89, 137, 86);
+  ctx.moveTo(120, 86);
+  ctx.quadraticCurveTo(128, 88, 136, 86);
   ctx.stroke();
 
   const tex = new THREE.CanvasTexture(canvas);
