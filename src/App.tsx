@@ -291,12 +291,12 @@ export default function App() {
   };
 
   return (
-    <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#090d12]">
+    <div className="fixed inset-0 w-full h-full overflow-hidden bg-[#090d12] touch-none">
       {/* Isolated WebGL Canvas Mount */}
       <div
         ref={mountRef}
         data-testid="stadium-canvas"
-        className="absolute inset-0 w-full h-full"
+        className="absolute inset-0 w-full h-full touch-none"
       />
 
       {phase === 'title' && (

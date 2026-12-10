@@ -64,6 +64,8 @@ export function initTelegramFullscreen(
 
     if (!boundHandler && tg.onEvent) {
       boundHandler = () => {
+        window.scrollTo(0, 0);
+        window.dispatchEvent(new Event('resize'));
         onFullscreenChange?.(Boolean(tg.isFullscreen || tg.isExpanded));
       };
       tg.onEvent('fullscreenChanged', boundHandler);

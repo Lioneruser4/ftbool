@@ -145,6 +145,7 @@ export class FootballEngine {
   private elapsed = 0;
   private hudSyncAccum = 0;
   private disposed = false;
+  private resizeObserver: ResizeObserver | null = null;
 
   // Smooth camera state
   private camPosCurrent = new THREE.Vector3(0, 26, 36);
@@ -189,12 +190,13 @@ export class FootballEngine {
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && gameSettings.highQuality;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || window.innerHeight;
+    const width = Math.max(1, container.clientWidth || window.innerWidth);
+    const height = Math.max(1, container.clientHeight || window.innerHeight);
     this.renderer.setSize(width, height);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -202,7 +204,9 @@ export class FootballEngine {
     this.scene.background = new THREE.Color(skyHex);
     this.scene.fog = new THREE.FogExp2(skyHex, 0.0068);
 
-    this.camera = new THREE.PerspectiveCamera(48, width / height, 0.3, 280);
+    const aspect = width / height;
+    const fov = aspect < 1 ? Math.min(72, 48 / Math.pow(aspect, 0.42)) : 48;
+    this.camera = new THREE.PerspectiveCamera(fov, aspect, 0.3, 280);
     this.camera.position.copy(this.camPosCurrent);
     this.camera.lookAt(this.camLookCurrent);
 
@@ -560,11 +564,24 @@ export class FootballEngine {
 
   private handleResize = () => {
     if (this.disposed) return;
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
-    this.camera.aspect = width / height;
+    window.scrollTo(0, 0);
+    const width = Math.max(
+      1,
+      this.container.clientWidth ||
+        window.visualViewport?.width ||
+        window.innerWidth,
+    );
+    const height = Math.max(
+      1,
+      this.container.clientHeight ||
+        window.visualViewport?.height ||
+        window.innerHeight,
+    );
+    const aspect = width / height;
+    this.camera.aspect = aspect;
+    this.camera.fov = aspect < 1 ? Math.min(72, 48 / Math.pow(aspect, 0.42)) : 48;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
   };
 
   private handleWheel = (e: WheelEvent) => {
@@ -581,6 +598,13 @@ export class FootballEngine {
     window.addEventListener('mouseup', this.handleMouseUp);
     window.addEventListener('blur', this.handleBlur);
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('orientationchange', this.handleResize);
+    document.addEventListener('fullscreenchange', this.handleResize);
+    window.visualViewport?.addEventListener('resize', this.handleResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
     this.renderer.domElement.addEventListener('wheel', this.handleWheel, {
       passive: false,
     });
@@ -1884,6 +1908,11 @@ export class FootballEngine {
     window.removeEventListener('mouseup', this.handleMouseUp);
     window.removeEventListener('blur', this.handleBlur);
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('orientationchange', this.handleResize);
+    document.removeEventListener('fullscreenchange', this.handleResize);
+    window.visualViewport?.removeEventListener('resize', this.handleResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.renderer.domElement.removeEventListener('wheel', this.handleWheel);
 
     for (const rig of this.playerRigs.values()) {

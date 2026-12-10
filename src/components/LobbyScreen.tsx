@@ -78,10 +78,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         }}
       />
 
-      <main className="relative z-10 flex-1 flex items-center px-3 sm:px-8 lg:px-14 py-3 sm:py-5 overflow-hidden">
+      <main className="relative z-10 flex-1 min-h-0 flex items-center px-3 sm:px-8 lg:px-14 py-2 sm:py-4 overflow-hidden">
         <section
           aria-label="Oyun Lobisi"
-          className="pointer-events-auto w-full max-w-[490px] max-h-[calc(100dvh-2.2rem)] overflow-y-auto bg-[#0f1724]/95 border border-white/14 rounded-xl p-4 sm:p-6 shadow-2xl"
+          className="pointer-events-auto w-full max-w-[490px] max-h-full overflow-y-auto overscroll-contain touch-pan-y bg-[#0f1724]/95 border border-white/14 rounded-xl p-4 sm:p-6 shadow-2xl"
         >
           {/* Brand Crest & Title Lockup + Fullscreen Button */}
           <div className="flex items-center justify-between gap-3 mb-4">
