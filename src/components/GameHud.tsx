@@ -118,7 +118,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   const shotChargePct = Math.round(hud.shotCharge * 100);
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none select-none">
+    <div className="fixed inset-0 z-10 pointer-events-none select-none tg-safe-top tg-safe-bottom">
       {/* Top Broadcast Scoreboard */}
       <div className="flex items-center justify-between gap-1 sm:gap-2 px-1.5 sm:px-5 pt-2 sm:pt-3">
         <div className="hidden md:block w-36" />
@@ -353,7 +353,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
 
-          <div className="fixed inset-x-0 bottom-2.5 sm:bottom-3 px-3 sm:px-5 flex items-end justify-between pointer-events-none">
+          <div className="fixed inset-x-0 bottom-2.5 sm:bottom-3 px-3 sm:px-5 flex items-end justify-between pointer-events-none tg-safe-bottom">
             {/* Left Multi-Touch Virtual Joystick (auto-sprints past 58% drag radius!) */}
             <div
               ref={padRef}

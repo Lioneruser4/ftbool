@@ -5,13 +5,29 @@
   body,
   #root {
     width: 100%;
-    height: 100%;
+    height: 100dvh;
+    height: var(--tg-viewport-stable-height, 100dvh);
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overscroll-behavior: none;
     font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     background-color: #090d12;
   }
+}
+
+.tg-safe-top {
+  padding-top: max(
+    env(safe-area-inset-top, 0px),
+    calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px))
+  );
+}
+
+.tg-safe-bottom {
+  padding-bottom: max(
+    env(safe-area-inset-bottom, 0px),
+    calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px))
+  );
 }
 
 .font-display {

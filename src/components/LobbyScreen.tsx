@@ -68,7 +68,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none">
+    <div className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none tg-safe-top tg-safe-bottom">
       {/* Subtle directional gradient scrim so 3D stadium remains vibrant on right */}
       <div
         className="absolute inset-0 pointer-events-none"
@@ -81,7 +81,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
       <main className="relative z-10 flex-1 flex items-center px-3 sm:px-8 lg:px-14 py-3 sm:py-5 overflow-hidden">
         <section
           aria-label="Oyun Lobisi"
-          className="pointer-events-auto w-full max-w-[490px] max-h-[calc(100vh-2.2rem)] overflow-y-auto bg-[#0f1724]/95 border border-white/14 rounded-xl p-4 sm:p-6 shadow-2xl"
+          className="pointer-events-auto w-full max-w-[490px] max-h-[calc(100dvh-2.2rem)] overflow-y-auto bg-[#0f1724]/95 border border-white/14 rounded-xl p-4 sm:p-6 shadow-2xl"
         >
           {/* Brand Crest & Title Lockup + Fullscreen Button */}
           <div className="flex items-center justify-between gap-3 mb-4">

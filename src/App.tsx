@@ -3,6 +3,7 @@ import { GameHud } from './components/GameHud';
 import { LobbyScreen } from './components/LobbyScreen';
 import { MatchModals } from './components/MatchModals';
 import { FootballEngine, TouchInputState } from './game/engine';
+import { getTelegramWebApp, initTelegramFullscreen } from './game/telegram';
 import {
   DEFAULT_GAME_SETTINGS,
   DEFAULT_MATCH_SETTINGS,
@@ -95,16 +96,40 @@ export default function App() {
     document.body.dataset.state = phase;
   }, [phase]);
 
-  // Track Fullscreen state
+  // Track Fullscreen & Telegram WebApp Fullscreen state
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const tg = getTelegramWebApp();
+      setIsFullscreen(
+        Boolean(document.fullscreenElement || tg?.isFullscreen),
+      );
     };
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    const cleanupTg = initTelegramFullscreen((tgFs) => {
+      setIsFullscreen(Boolean(document.fullscreenElement || tgFs));
+    });
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      cleanupTg();
+    };
   }, []);
 
   const handleToggleFullscreen = useCallback(async () => {
+    const tg = getTelegramWebApp();
+    if (tg) {
+      try {
+        if (tg.isFullscreen && tg.exitFullscreen) {
+          tg.exitFullscreen();
+        } else {
+          tg.expand();
+          tg.requestFullscreen?.();
+        }
+      } catch {
+        // Ignore if unsupported by client
+      }
+      return;
+    }
+
     try {
       if (!document.fullscreenElement) {
         await document.documentElement.requestFullscreen();
@@ -266,7 +291,7 @@ export default function App() {
   };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#090d12]">
+    <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#090d12]">
       {/* Isolated WebGL Canvas Mount */}
       <div
         ref={mountRef}
