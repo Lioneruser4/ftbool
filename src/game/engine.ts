@@ -1,15 +1,23 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { soundEngine } from './audio';
+import { glbAssets } from './gltfAssets';
 import {
+  BallVisualBundle,
   GoalRig,
   PlayerRig,
   animatePlayerRig,
+  attachPlayerGltfSkin,
+  attachStadiumGltfProps,
   createBallMesh,
   createGoalGroup,
   createPlayerRig,
   createStadiumEnvironment,
+  detachPlayerGltfSkin,
   updateGoalNetRipple,
+  updateStadiumDugoutColors,
+  updateStadiumGltfProps,
+  upgradeBallWithGltf,
 } from './models';
 import {
   BALL_RADIUS,
@@ -103,7 +111,7 @@ export class FootballEngine {
   private players: PlayerSim[] = [];
   private playerRigs = new Map<string, PlayerRig>();
   private ball: BallSim = createInitialBall();
-  private ballVisual: { group: THREE.Group; sphere: THREE.Mesh; shadow: THREE.Mesh };
+  private ballVisual: BallVisualBundle;
   private leftGoal: GoalRig;
   private rightGoal: GoalRig;
   private stadium: ReturnType<typeof createStadiumEnvironment>;
@@ -313,10 +321,44 @@ export class FootballEngine {
       this.renderer.compile(this.scene, this.camera);
     }
 
+    // Load & attach real 3D GLB models from public/models/ asynchronously without blocking startup
+    void this.loadAndAttachGltfModels();
+
     this.bindEvents();
     soundEngine.setEnabled(gameSettings.soundEnabled);
     this.lastTime = performance.now();
     this.tick();
+  }
+
+  private async loadAndAttachGltfModels() {
+    await glbAssets.preloadAll();
+    if (this.disposed) return;
+
+    const castShadows =
+      !this.isSoftwareGl && this.gameSettings.highQuality && !this.isMobileDevice;
+
+    upgradeBallWithGltf(this.ballVisual, castShadows);
+    attachStadiumGltfProps(
+      this.stadium,
+      this.matchSettings.homeTeam.primaryColor,
+      this.matchSettings.awayTeam.primaryColor,
+      castShadows,
+    );
+    this.applyPlayerModelSkins();
+  }
+
+  private applyPlayerModelSkins() {
+    const style = this.gameSettings.playerModel ?? 'xbot';
+    const castShadows =
+      !this.isSoftwareGl && this.gameSettings.highQuality && !this.isMobileDevice;
+
+    for (const p of this.players) {
+      const rig = this.playerRigs.get(p.id);
+      if (!rig) continue;
+      const teamConfig =
+        p.team === 'home' ? this.matchSettings.homeTeam : this.matchSettings.awayTeam;
+      attachPlayerGltfSkin(rig, style, teamConfig, p.number, p.role, castShadows);
+    }
   }
 
   private teamsEqual(a: CustomTeamConfig, b: CustomTeamConfig): boolean {
@@ -334,6 +376,7 @@ export class FootballEngine {
   private rebuildMatchActors() {
     // Clean up existing player rigs
     for (const rig of this.playerRigs.values()) {
+      detachPlayerGltfSkin(rig);
       this.scene.remove(rig.root);
       rig.disposables.forEach((d) => d.dispose());
     }
@@ -348,6 +391,8 @@ export class FootballEngine {
 
     const castShadows =
       !this.isSoftwareGl && this.gameSettings.highQuality && !this.isMobileDevice;
+    const modelStyle = this.gameSettings.playerModel ?? 'xbot';
+
     this.players.forEach((p, idx) => {
       const teamConfig =
         p.team === 'home' ? this.matchSettings.homeTeam : this.matchSettings.awayTeam;
@@ -359,9 +404,16 @@ export class FootballEngine {
         idx + 1,
         castShadows,
       );
+      attachPlayerGltfSkin(rig, modelStyle, teamConfig, p.number, p.role, castShadows);
       this.playerRigs.set(p.id, rig);
       this.scene.add(rig.root);
     });
+
+    updateStadiumDugoutColors(
+      this.stadium,
+      this.matchSettings.homeTeam.primaryColor,
+      this.matchSettings.awayTeam.primaryColor,
+    );
 
     this.resetPositionsForKickoff();
   }
@@ -460,11 +512,32 @@ export class FootballEngine {
   }
 
   public updateGameSettings(next: GameSettings) {
+    const modelChanged = next.playerModel !== this.gameSettings.playerModel;
     this.gameSettings = { ...next };
     soundEngine.setEnabled(next.soundEnabled);
     this.renderer.shadowMap.enabled =
       !this.isSoftwareGl && next.highQuality && !this.isMobileDevice;
+    if (modelChanged) {
+      this.applyPlayerModelSkins();
+    }
     this.emitHudSnapshot();
+  }
+
+  public updateMatchSettingsPreview(next: MatchSettings) {
+    if (this.phase !== 'title') return;
+    const teamChanged =
+      next.teamSize !== this.matchSettings.teamSize ||
+      next.playerMode !== this.matchSettings.playerMode ||
+      !this.teamsEqual(next.homeTeam, this.matchSettings.homeTeam) ||
+      !this.teamsEqual(next.awayTeam, this.matchSettings.awayTeam);
+    this.matchSettings = {
+      ...next,
+      homeTeam: { ...next.homeTeam },
+      awayTeam: { ...next.awayTeam },
+    };
+    if (teamChanged) {
+      this.rebuildMatchActors();
+    }
   }
 
   public cycleCameraMode(): CameraMode {
@@ -2207,6 +2280,16 @@ export class FootballEngine {
       this.stadium.cornerFlags[i].rotation.y =
         Math.sin(this.elapsed * 4.5 + i) * 0.25;
     }
+
+    // Animated GLB stadium props (Skycam drone, broadcast cameras, championship trophy)
+    updateStadiumGltfProps(
+      this.stadium,
+      this.elapsed,
+      dt,
+      this.ball.x,
+      this.ball.z,
+      this.goalCelebrationTimer > 0,
+    );
   }
 
   private updateCamera(dt: number) {
@@ -2368,6 +2451,7 @@ export class FootballEngine {
     this.renderer.domElement.removeEventListener('wheel', this.handleWheel);
 
     for (const rig of this.playerRigs.values()) {
+      detachPlayerGltfSkin(rig);
       rig.disposables.forEach((d) => d.dispose());
     }
     this.shadowTex.dispose();

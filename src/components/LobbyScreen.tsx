@@ -18,6 +18,7 @@ import {
   GameSpeed,
   MatchSettings,
   PlayerMode,
+  PlayerModelStyle,
   TEAM_KITS,
   TeamFormat,
   deriveShortName,
@@ -773,6 +774,36 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
             {activeTab === 'game' && (
               <div className="space-y-3.5">
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1.5">
+                    3D Oyuncu Modeli
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'xbot', label: 'Atletik 3D' },
+                        { id: 'robot', label: 'Robot 3D' },
+                        { id: 'procedural', label: 'Klasik Rig' },
+                      ] as Array<{ id: PlayerModelStyle; label: string }>
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() =>
+                          onChangeGame({ ...gameSettings, playerModel: m.id })
+                        }
+                        className={`py-2 px-2 text-xs font-bold rounded-lg border transition-all whitespace-nowrap cursor-pointer ${
+                          (gameSettings.playerModel ?? 'xbot') === m.id
+                            ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                            : 'bg-[#121c2e] border-white/10 text-slate-300 hover:border-white/25'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1.5">
                     Kamera Açısı

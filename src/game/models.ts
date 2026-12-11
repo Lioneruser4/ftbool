@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { glbAssets } from './gltfAssets';
 import {
   BALL_RADIUS,
   GOAL_DEPTH,
@@ -15,7 +16,27 @@ import {
   createPitchTexture,
   createSoccerBallTexture,
 } from './textures';
-import { CustomTeamConfig, PlayerRole, PlayerSim } from './types';
+import { CustomTeamConfig, PlayerModelStyle, PlayerRole, PlayerSim } from './types';
+
+export interface GltfPlayerSkin {
+  style: 'xbot' | 'robot';
+  container: THREE.Group;
+  modelRoot: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  actions: Record<string, THREE.AnimationAction>;
+  activeClip: string;
+  numberSprite: THREE.Sprite;
+  bones: {
+    spine?: THREE.Object3D;
+    rightUpLeg?: THREE.Object3D;
+    rightLeg?: THREE.Object3D;
+    leftUpLeg?: THREE.Object3D;
+    leftLeg?: THREE.Object3D;
+    leftArm?: THREE.Object3D;
+    rightArm?: THREE.Object3D;
+  };
+  disposables: Array<{ dispose: () => void }>;
+}
 
 export interface PlayerRig {
   root: THREE.Group;
@@ -34,6 +55,7 @@ export interface PlayerRig {
   contactShadow: THREE.Mesh;
   activeRing: THREE.Mesh;
   dirArrow: THREE.Mesh;
+  gltfSkin: GltfPlayerSkin | null;
   disposables: Array<{ dispose: () => void }>;
 }
 
@@ -484,8 +506,196 @@ export function createPlayerRig(
     contactShadow,
     activeRing,
     dirArrow,
+    gltfSkin: null,
     disposables,
   };
+}
+
+function createNumberBadgeTexture(
+  playerNumber: number,
+  bgHex: string,
+  accentHex: string,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 96;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, 96, 96);
+  ctx.beginPath();
+  ctx.arc(48, 48, 36, 0, Math.PI * 2);
+  ctx.fillStyle = bgHex;
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = accentHex;
+  ctx.stroke();
+
+  ctx.font = '800 38px "Barlow Condensed", "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#090d12';
+  ctx.strokeText(String(playerNumber), 48, 50);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(String(playerNumber), 48, 50);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function detachPlayerGltfSkin(rig: PlayerRig) {
+  if (!rig.gltfSkin) return;
+  rig.gltfSkin.mixer.stopAllAction();
+  rig.bodyPivot.remove(rig.gltfSkin.container);
+  rig.gltfSkin.disposables.forEach((d) => d.dispose());
+  rig.gltfSkin = null;
+  rig.hips.visible = true;
+}
+
+export function attachPlayerGltfSkin(
+  rig: PlayerRig,
+  style: PlayerModelStyle,
+  teamConfig: CustomTeamConfig,
+  playerNumber: number,
+  role: PlayerRole,
+  castShadows: boolean,
+): boolean {
+  detachPlayerGltfSkin(rig);
+  if (style === 'procedural') return true;
+
+  const cloned = glbAssets.cloneSkinned(style);
+  if (!cloned) return false;
+
+  const isGk = role === 'gk';
+  const primaryColor = isGk ? teamConfig.gkColor : teamConfig.primaryColor;
+  const secondaryColor = isGk ? '#f8fafc' : teamConfig.secondaryColor;
+  const shortsColor = isGk ? '#0f172a' : teamConfig.shortsColor;
+
+  const disposables: Array<{ dispose: () => void }> = [];
+  const modelRoot = cloned.root;
+
+  modelRoot.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = castShadows;
+    mesh.receiveShadow = true;
+
+    const applyTint = (mat: THREE.Material): THREE.Material => {
+      const m = mat.clone() as THREE.MeshStandardMaterial;
+      disposables.push(m);
+      const mName = (m.name || '').toLowerCase();
+      if (style === 'xbot') {
+        if (mName.includes('highlimbs') || mName.includes('sg2')) {
+          m.color.set(primaryColor);
+          m.roughness = 0.42;
+          m.metalness = 0.24;
+        } else if (mName.includes('joints')) {
+          m.color.set(shortsColor);
+          m.roughness = 0.58;
+          m.metalness = 0.16;
+        }
+      } else if (style === 'robot') {
+        if (mName === 'main') {
+          m.color.set(primaryColor);
+          m.roughness = 0.36;
+          m.metalness = 0.32;
+        } else if (mName === 'grey') {
+          m.color.set(secondaryColor);
+          m.roughness = 0.44;
+          m.metalness = 0.25;
+        } else if (mName === 'black') {
+          m.color.set('#111827');
+          m.roughness = 0.4;
+          m.metalness = 0.2;
+        }
+      }
+      return m;
+    };
+
+    if (Array.isArray(mesh.material)) {
+      mesh.material = mesh.material.map(applyTint);
+    } else if (mesh.material) {
+      mesh.material = applyTint(mesh.material);
+    }
+  });
+
+  // Orient +Z front of GLB to face +X forward in engine space, normalize height to ~1.82m
+  modelRoot.rotation.y = Math.PI / 2;
+  if (style === 'robot') {
+    modelRoot.scale.setScalar(0.38);
+  } else {
+    modelRoot.scale.setScalar(1.0);
+  }
+
+  const container = new THREE.Group();
+  container.add(modelRoot);
+
+  // Subtle floating jersey number disc above player
+  const badgeTex = createNumberBadgeTexture(playerNumber, primaryColor, secondaryColor);
+  const badgeMat = new THREE.SpriteMaterial({
+    map: badgeTex,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+  });
+  const numberSprite = new THREE.Sprite(badgeMat);
+  numberSprite.position.set(0, 2.08, 0);
+  numberSprite.scale.set(0.36, 0.36, 1);
+  container.add(numberSprite);
+  disposables.push(badgeTex, badgeMat);
+
+  const mixer = new THREE.AnimationMixer(modelRoot);
+  const actions: Record<string, THREE.AnimationAction> = {};
+  for (const clip of cloned.animations) {
+    actions[clip.name] = mixer.clipAction(clip);
+  }
+
+  const defaultClip =
+    style === 'robot'
+      ? actions['Idle']
+        ? 'Idle'
+        : Object.keys(actions)[0]
+      : actions['idle']
+        ? 'idle'
+        : Object.keys(actions)[0];
+
+  if (defaultClip && actions[defaultClip]) {
+    actions[defaultClip].play();
+  }
+
+  const findBone = (...names: string[]) => {
+    for (const n of names) {
+      const b = modelRoot.getObjectByName(n);
+      if (b) return b;
+    }
+    return undefined;
+  };
+
+  rig.gltfSkin = {
+    style,
+    container,
+    modelRoot,
+    mixer,
+    actions,
+    activeClip: defaultClip ?? '',
+    numberSprite,
+    bones: {
+      spine: findBone('mixamorigSpine1', 'Torso_1'),
+      rightUpLeg: findBone('mixamorigRightUpLeg', 'UpperLegR'),
+      rightLeg: findBone('mixamorigRightLeg', 'LowerLegR'),
+      leftUpLeg: findBone('mixamorigLeftUpLeg', 'UpperLegL'),
+      leftLeg: findBone('mixamorigLeftLeg', 'LowerLegL'),
+      leftArm: findBone('mixamorigLeftArm', 'UpperArmL'),
+      rightArm: findBone('mixamorigRightArm', 'UpperArmR'),
+    },
+    disposables,
+  };
+
+  rig.hips.visible = false;
+  rig.bodyPivot.add(container);
+  return true;
 }
 
 /**
@@ -533,6 +743,111 @@ export function animatePlayerRig(
   rig.bodyPivot.scale.set(scaleXZ, scaleY, scaleXZ);
 
   const speed = Math.hypot(sim.vx, sim.vz);
+
+  if (rig.gltfSkin) {
+    const skin = rig.gltfSkin;
+    const isRobot = skin.style === 'robot';
+
+    let targetClip = isRobot ? 'Idle' : 'idle';
+    let targetTimeScale = 1.0;
+
+    if (sim.animState === 'celebrate') {
+      targetClip = isRobot
+        ? skin.actions['Dance']
+          ? 'Dance'
+          : 'Wave'
+        : skin.actions['agree']
+          ? 'agree'
+          : 'idle';
+      targetTimeScale = 1.25;
+    } else if (sim.y > 0.08 || sim.animState === 'jump') {
+      targetClip = isRobot
+        ? skin.actions['Jump']
+          ? 'Jump'
+          : 'Running'
+        : skin.actions['run']
+          ? 'run'
+          : 'idle';
+      targetTimeScale = 0.85;
+    } else if (speed > 4.2) {
+      targetClip = isRobot ? 'Running' : 'run';
+      targetTimeScale = Math.max(0.75, Math.min(1.55, speed / 5.4));
+    } else if (speed > 0.35) {
+      targetClip = isRobot ? 'Walking' : 'walk';
+      targetTimeScale = Math.max(0.75, Math.min(1.5, speed / 2.6));
+    } else if (sim.role === 'gk') {
+      targetClip = isRobot
+        ? 'Idle'
+        : skin.actions['sneak_pose']
+          ? 'sneak_pose'
+          : 'idle';
+    }
+
+    if (targetClip !== skin.activeClip && skin.actions[targetClip]) {
+      const prev = skin.actions[skin.activeClip];
+      const next = skin.actions[targetClip];
+      next.reset().setEffectiveTimeScale(targetTimeScale).setEffectiveWeight(1).play();
+      if (prev) {
+        prev.crossFadeTo(next, 0.14, true);
+      }
+      skin.activeClip = targetClip;
+    } else if (skin.actions[skin.activeClip]) {
+      skin.actions[skin.activeClip].setEffectiveTimeScale(targetTimeScale);
+    }
+
+    skin.mixer.update(Math.min(dt, 0.05));
+
+    // Layer responsive sports kinematics on top of GLB skeletal animations
+    let rollX = 0;
+    let pitchZ = 0;
+    let offsetY = 0;
+
+    if (sim.animState === 'celebrate') {
+      offsetY = Math.abs(Math.sin(elapsed * 7.5)) * 0.28;
+      if (skin.style === 'xbot' && skin.bones.leftArm && skin.bones.rightArm) {
+        skin.bones.leftArm.rotation.z = -2.2;
+        skin.bones.rightArm.rotation.z = 2.2;
+      }
+    } else if (sim.animState === 'dive') {
+      rollX = sim.diveDirZ >= 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
+      offsetY = 0.28;
+      if (skin.bones.leftArm && skin.bones.rightArm) {
+        skin.bones.leftArm.rotation.x = -1.3;
+        skin.bones.rightArm.rotation.x = -1.3;
+      }
+    } else if (sim.animState === 'shoot') {
+      const t = Math.min(1, 1 - sim.animTimer / 0.34);
+      const swing = t < 0.35 ? -(t / 0.35) * 0.65 : Math.sin(((t - 0.35) / 0.65) * Math.PI * 0.75) * 1.15;
+      if (skin.style === 'xbot' && skin.bones.rightUpLeg && skin.bones.rightLeg) {
+        skin.bones.rightUpLeg.rotation.x -= swing;
+        skin.bones.rightLeg.rotation.x += t < 0.35 ? 0.75 : -0.15;
+        if (skin.bones.spine) skin.bones.spine.rotation.x += swing * 0.22;
+      } else {
+        pitchZ = -swing * 0.22;
+      }
+    } else if (sim.animState === 'pass') {
+      const t = Math.min(1, 1 - sim.animTimer / 0.24);
+      const swing = Math.sin(t * Math.PI) * 0.78;
+      if (skin.style === 'xbot' && skin.bones.rightUpLeg) {
+        skin.bones.rightUpLeg.rotation.x -= swing;
+      } else {
+        pitchZ = -swing * 0.16;
+      }
+    } else if (sim.animState === 'throwin') {
+      if (skin.bones.leftArm && skin.bones.rightArm) {
+        skin.bones.leftArm.rotation.x = -2.4;
+        skin.bones.rightArm.rotation.x = -2.4;
+      }
+      pitchZ = 0.12;
+    }
+
+    const blend = Math.min(1, dt * 16);
+    skin.container.rotation.x += (rollX - skin.container.rotation.x) * blend;
+    skin.container.rotation.z += (pitchZ - skin.container.rotation.z) * blend;
+    skin.container.position.y += (offsetY - skin.container.position.y) * blend;
+    return;
+  }
+
   const blend = Math.min(1, dt * 14);
   const lerpAngle = (cur: number, target: number) => cur + (target - cur) * blend;
 
@@ -882,11 +1197,21 @@ export function updateGoalNetRipple(goal: GoalRig, elapsed: number, dt: number) 
   }
 }
 
+export interface BallVisualBundle {
+  group: THREE.Group;
+  sphere: THREE.Group;
+  proceduralMesh: THREE.Mesh;
+  shadow: THREE.Mesh;
+  hasGltfBall: boolean;
+}
+
 export function createBallMesh(
   maxAnisotropy: number,
   shadowTexture: THREE.Texture,
-): { group: THREE.Group; sphere: THREE.Mesh; shadow: THREE.Mesh } {
+): BallVisualBundle {
   const group = new THREE.Group();
+  const sphere = new THREE.Group();
+
   const tex = createSoccerBallTexture(maxAnisotropy);
   const ballGeo = new THREE.SphereGeometry(BALL_RADIUS, 24, 20);
   const ballMat = new THREE.MeshStandardMaterial({
@@ -894,8 +1219,9 @@ export function createBallMesh(
     roughness: 0.34,
     metalness: 0.06,
   });
-  const sphere = new THREE.Mesh(ballGeo, ballMat);
-  sphere.castShadow = true;
+  const proceduralMesh = new THREE.Mesh(ballGeo, ballMat);
+  proceduralMesh.castShadow = true;
+  sphere.add(proceduralMesh);
   group.add(sphere);
 
   const shadowGeo = new THREE.CircleGeometry(BALL_RADIUS * 1.45, 20);
@@ -909,7 +1235,39 @@ export function createBallMesh(
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.012;
 
-  return { group, sphere, shadow };
+  return { group, sphere, proceduralMesh, shadow, hasGltfBall: false };
+}
+
+export function upgradeBallWithGltf(
+  ballVisual: BallVisualBundle,
+  castShadows: boolean,
+): boolean {
+  if (ballVisual.hasGltfBall) return true;
+  const cloned = glbAssets.cloneStatic('soccer_ball');
+  if (!cloned) return false;
+
+  const { root, asset } = cloned;
+  // Center the GLB around (0,0,0) and scale to exact BALL_RADIUS
+  const maxExtent = Math.max(asset.size.x, asset.size.y, asset.size.z, 0.001);
+  const scale = (BALL_RADIUS * 2) / maxExtent;
+  root.scale.setScalar(scale);
+  root.position.set(
+    -asset.center.x * scale,
+    -asset.center.y * scale,
+    -asset.center.z * scale,
+  );
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.castShadow = castShadows;
+      mesh.receiveShadow = true;
+    }
+  });
+
+  ballVisual.proceduralMesh.visible = false;
+  ballVisual.sphere.add(root);
+  ballVisual.hasGltfBall = true;
+  return true;
 }
 
 export interface StadiumBundle {
@@ -918,6 +1276,14 @@ export interface StadiumBundle {
   crowdBaseMatrices: THREE.Matrix4[];
   crowdPhases: Float32Array;
   cornerFlags: THREE.Mesh[];
+  proceduralCornerNodes: THREE.Object3D[];
+  proceduralFloodTowers: THREE.Object3D[];
+  gltfPropsGroup: THREE.Group;
+  gltfMixers: THREE.AnimationMixer[];
+  skycamDrone: THREE.Group | null;
+  trophyMesh: THREE.Group | null;
+  dugouts: { home: THREE.Group | null; away: THREE.Group | null };
+  propsAttached: boolean;
 }
 
 export function createStadiumEnvironment(
@@ -1124,6 +1490,7 @@ export function createStadiumEnvironment(
   const headFrameGeo = new THREE.BoxGeometry(3.8, 1.9, 0.45);
   const lampFaceGeo = new THREE.PlaneGeometry(3.4, 1.5);
 
+  const proceduralFloodTowers: THREE.Object3D[] = [];
   towerOffsets.forEach(([tx, tz]) => {
     const tower = new THREE.Group();
     tower.position.set(tx, 0, tz);
@@ -1143,6 +1510,7 @@ export function createStadiumEnvironment(
     tower.add(head);
 
     group.add(tower);
+    proceduralFloodTowers.push(tower);
   });
 
   // 8. Corner Flags
@@ -1156,6 +1524,7 @@ export function createStadiumEnvironment(
   });
 
   const cornerFlags: THREE.Mesh[] = [];
+  const proceduralCornerNodes: THREE.Object3D[] = [];
   const cornerCoords: Array<[number, number]> = [
     [-PITCH_LENGTH / 2, -PITCH_WIDTH / 2],
     [PITCH_LENGTH / 2, -PITCH_WIDTH / 2],
@@ -1169,7 +1538,11 @@ export function createStadiumEnvironment(
     cloth.position.set(cx + 0.22, 1.2, cz);
     group.add(pole, cloth);
     cornerFlags.push(cloth);
+    proceduralCornerNodes.push(pole, cloth);
   });
+
+  const gltfPropsGroup = new THREE.Group();
+  group.add(gltfPropsGroup);
 
   return {
     group,
@@ -1177,5 +1550,308 @@ export function createStadiumEnvironment(
     crowdBaseMatrices,
     crowdPhases,
     cornerFlags,
+    proceduralCornerNodes,
+    proceduralFloodTowers,
+    gltfPropsGroup,
+    gltfMixers: [],
+    skycamDrone: null,
+    trophyMesh: null,
+    dugouts: { home: null, away: null },
+    propsAttached: false,
   };
+}
+
+function setGroupShadows(obj: THREE.Object3D, castShadows: boolean) {
+  obj.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.castShadow = castShadows;
+      mesh.receiveShadow = true;
+    }
+  });
+}
+
+function tintGltfMaterial(obj: THREE.Object3D, targetMatName: string, hexColor: string) {
+  obj.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const apply = (mat: THREE.Material) => {
+      if ((mat.name || '').toLowerCase().includes(targetMatName.toLowerCase())) {
+        const cloned = mat.clone() as THREE.MeshStandardMaterial;
+        cloned.color.set(hexColor);
+        return cloned;
+      }
+      return mat;
+    };
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map(apply)
+      : apply(mesh.material);
+  });
+}
+
+export function updateStadiumDugoutColors(
+  stadium: StadiumBundle,
+  homePrimary: string,
+  awayPrimary: string,
+) {
+  if (stadium.dugouts.home) {
+    tintGltfMaterial(stadium.dugouts.home, 'blue', homePrimary);
+  }
+  if (stadium.dugouts.away) {
+    tintGltfMaterial(stadium.dugouts.away, 'blue', awayPrimary);
+  }
+}
+
+export function attachStadiumGltfProps(
+  stadium: StadiumBundle,
+  homePrimary: string,
+  awayPrimary: string,
+  castShadows: boolean,
+): boolean {
+  if (stadium.propsAttached) return true;
+
+  // Verify at least core props are cached before assembling
+  const dugoutCheck = glbAssets.getCached('dugout');
+  if (!dugoutCheck) return false;
+
+  stadium.propsAttached = true;
+
+  // 1. Replace corner flags with real 3D GLB corner flags
+  if (glbAssets.getCached('corner_flag')) {
+    stadium.proceduralCornerNodes.forEach((n) => {
+      n.visible = false;
+    });
+    const corners: Array<[number, number, number]> = [
+      [-PITCH_LENGTH / 2, -PITCH_WIDTH / 2, Math.PI * 0.25],
+      [PITCH_LENGTH / 2, -PITCH_WIDTH / 2, Math.PI * 0.75],
+      [-PITCH_LENGTH / 2, PITCH_WIDTH / 2, -Math.PI * 0.25],
+      [PITCH_LENGTH / 2, PITCH_WIDTH / 2, -Math.PI * 0.75],
+    ];
+    for (const [cx, cz, rot] of corners) {
+      const flag = glbAssets.cloneStatic('corner_flag');
+      if (flag) {
+        flag.root.position.set(cx, 0, cz);
+        flag.root.rotation.y = rot;
+        setGroupShadows(flag.root, castShadows);
+        stadium.gltfPropsGroup.add(flag.root);
+      }
+    }
+  }
+
+  // 2. Replace corner floodlights with real 3D GLB floodlight masts
+  if (glbAssets.getCached('floodlight_mast')) {
+    stadium.proceduralFloodTowers.forEach((t) => {
+      t.visible = false;
+    });
+    const towers: Array<[number, number]> = [
+      [-(PITCH_LENGTH / 2 + 12), -(PITCH_WIDTH / 2 + 11)],
+      [PITCH_LENGTH / 2 + 12, -(PITCH_WIDTH / 2 + 11)],
+      [-(PITCH_LENGTH / 2 + 12), PITCH_WIDTH / 2 + 11],
+      [PITCH_LENGTH / 2 + 12, PITCH_WIDTH / 2 + 11],
+    ];
+    for (const [tx, tz] of towers) {
+      const mast = glbAssets.cloneStatic('floodlight_mast');
+      if (mast) {
+        mast.root.position.set(tx, 0, tz);
+        mast.root.scale.setScalar(1.85);
+        mast.root.lookAt(0, 0, 0);
+        // Make lamp faces glow warmly
+        mast.root.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (!mesh.isMesh || !mesh.material) return;
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          mats.forEach((m) => {
+            const std = m as THREE.MeshStandardMaterial;
+            if ((std.name || '').toLowerCase() === 'amber') {
+              std.emissive = new THREE.Color('#fef3c7');
+              std.emissiveIntensity = 1.6;
+            }
+          });
+        });
+        stadium.gltfPropsGroup.add(mast.root);
+      }
+    }
+  }
+
+  // 3. Home & Away 6-Seat Team Dugouts along the north touchline
+  const dugoutZ = -(PITCH_WIDTH / 2 + 4.35);
+  const homeDugout = glbAssets.cloneStatic('dugout');
+  if (homeDugout) {
+    homeDugout.root.position.set(-7.5, 0, dugoutZ);
+    homeDugout.root.scale.setScalar(1.15);
+    tintGltfMaterial(homeDugout.root, 'blue', homePrimary);
+    setGroupShadows(homeDugout.root, castShadows);
+    stadium.gltfPropsGroup.add(homeDugout.root);
+    stadium.dugouts.home = homeDugout.root;
+  }
+
+  const awayDugout = glbAssets.cloneStatic('dugout');
+  if (awayDugout) {
+    awayDugout.root.position.set(7.5, 0, dugoutZ);
+    awayDugout.root.scale.setScalar(1.15);
+    tintGltfMaterial(awayDugout.root, 'blue', awayPrimary);
+    setGroupShadows(awayDugout.root, castShadows);
+    stadium.gltfPropsGroup.add(awayDugout.root);
+    stadium.dugouts.away = awayDugout.root;
+  }
+
+  // 4. Tactics Easel & Wheeled Ball Cart beside the dugouts
+  const easelH = glbAssets.cloneStatic('tactics_easel');
+  if (easelH) {
+    easelH.root.position.set(-4.3, 0, dugoutZ + 0.55);
+    easelH.root.rotation.y = -0.35;
+    setGroupShadows(easelH.root, castShadows);
+    stadium.gltfPropsGroup.add(easelH.root);
+  }
+  const cart = glbAssets.cloneStatic('ball_cart');
+  if (cart) {
+    cart.root.position.set(4.1, 0, dugoutZ + 0.6);
+    cart.root.rotation.y = 0.25;
+    setGroupShadows(cart.root, castShadows);
+    stadium.gltfPropsGroup.add(cart.root);
+  }
+
+  // 5. Championship Trophy on Plinth at midfield touchline
+  const plinth = glbAssets.cloneStatic('trophy_plinth');
+  const trophy = glbAssets.cloneStatic('trophy');
+  if (plinth && trophy) {
+    plinth.root.position.set(0, 0, dugoutZ + 0.55);
+    setGroupShadows(plinth.root, castShadows);
+    stadium.gltfPropsGroup.add(plinth.root);
+
+    const trophyGroup = new THREE.Group();
+    trophyGroup.position.set(0, 0.87, dugoutZ + 0.55);
+    trophy.root.scale.setScalar(1.45);
+    trophy.root.traverse((c) => {
+      const m = c as THREE.Mesh;
+      if (m.isMesh && m.material) {
+        const mat = (m.material as THREE.MeshStandardMaterial).clone();
+        mat.color.set('#facc15');
+        mat.metalness = 0.92;
+        mat.roughness = 0.16;
+        m.material = mat;
+        m.castShadow = castShadows;
+      }
+    });
+    trophyGroup.add(trophy.root);
+    stadium.gltfPropsGroup.add(trophyGroup);
+    stadium.trophyMesh = trophyGroup;
+  }
+
+  // 6. Elevated Stadium Scoreboard behind the north stand
+  const scoreboard = glbAssets.cloneStatic('scoreboard');
+  if (scoreboard) {
+    scoreboard.root.position.set(0, 3.6, -(PITCH_WIDTH / 2 + 12.6));
+    scoreboard.root.scale.setScalar(2.4);
+    setGroupShadows(scoreboard.root, castShadows);
+    stadium.gltfPropsGroup.add(scoreboard.root);
+  }
+
+  // 7. Animated Broadcast Tripod Cameras behind goals & touchline
+  const camSpots: Array<[number, number, number]> = [
+    [-(PITCH_LENGTH / 2 + 4.8), 6.4, Math.PI * 0.65],
+    [PITCH_LENGTH / 2 + 4.8, -6.4, -Math.PI * 0.35],
+    [0, PITCH_WIDTH / 2 + 4.4, Math.PI],
+  ];
+  for (const [cx, cz, rot] of camSpots) {
+    const cam = glbAssets.cloneStatic('camera_tripod');
+    if (cam) {
+      cam.root.position.set(cx, 0, cz);
+      cam.root.rotation.y = rot;
+      setGroupShadows(cam.root, castShadows);
+      stadium.gltfPropsGroup.add(cam.root);
+      if (cam.animations.length > 0) {
+        const mixer = new THREE.AnimationMixer(cam.root);
+        mixer.clipAction(cam.animations[0]).play();
+        stadium.gltfMixers.push(mixer);
+      }
+    }
+  }
+
+  // 8. Animated Flying Skycam Drone above the pitch
+  const drone = glbAssets.cloneStatic('skycam_drone');
+  if (drone) {
+    const droneHolder = new THREE.Group();
+    drone.root.scale.setScalar(1.85);
+    setGroupShadows(drone.root, castShadows);
+    droneHolder.add(drone.root);
+    droneHolder.position.set(0, 14.5, -6);
+    stadium.gltfPropsGroup.add(droneHolder);
+    stadium.skycamDrone = droneHolder;
+    if (drone.animations.length > 0) {
+      const mixer = new THREE.AnimationMixer(drone.root);
+      const act = mixer.clipAction(drone.animations[0]);
+      act.setEffectiveTimeScale(2.5);
+      act.play();
+      stadium.gltfMixers.push(mixer);
+    }
+  }
+
+  // 9. Broadcast Truck parked outside west grandstand
+  const truck = glbAssets.cloneStatic('broadcast_truck');
+  if (truck) {
+    truck.root.position.set(-(PITCH_LENGTH / 2 + 18.5), 0, 10);
+    truck.root.rotation.y = 0.22;
+    truck.root.scale.setScalar(1.25);
+    setGroupShadows(truck.root, castShadows);
+    stadium.gltfPropsGroup.add(truck.root);
+  }
+
+  // 10. Park Trees surrounding the outer stadium grounds
+  if (glbAssets.getCached('park_tree')) {
+    const treeRing: Array<[number, number, number]> = [
+      [-40, -32, 1.3],
+      [-24, -34, 1.15],
+      [24, -34, 1.25],
+      [40, -32, 1.35],
+      [-40, 32, 1.2],
+      [-22, 34, 1.4],
+      [22, 34, 1.15],
+      [40, 32, 1.3],
+      [-46, -14, 1.35],
+      [-46, 14, 1.25],
+      [46, -14, 1.3],
+      [46, 14, 1.2],
+    ];
+    treeRing.forEach(([tx, tz, sc], idx) => {
+      const tree = glbAssets.cloneStatic('park_tree');
+      if (tree) {
+        tree.root.position.set(tx, -0.02, tz);
+        tree.root.rotation.y = idx * 1.1;
+        tree.root.scale.setScalar(sc);
+        setGroupShadows(tree.root, false);
+        stadium.gltfPropsGroup.add(tree.root);
+      }
+    });
+  }
+
+  return true;
+}
+
+export function updateStadiumGltfProps(
+  stadium: StadiumBundle,
+  elapsed: number,
+  dt: number,
+  ballX: number,
+  ballZ: number,
+  isGoalCelebration: boolean,
+) {
+  for (const mixer of stadium.gltfMixers) {
+    mixer.update(Math.min(dt, 0.05));
+  }
+
+  if (stadium.trophyMesh) {
+    stadium.trophyMesh.rotation.y = elapsed * (isGoalCelebration ? 3.2 : 0.85);
+  }
+
+  if (stadium.skycamDrone) {
+    const targetX = ballX * 0.55 + Math.sin(elapsed * 0.45) * 4.5;
+    const targetZ = ballZ * 0.55 - 5.5 + Math.cos(elapsed * 0.35) * 3.0;
+    const targetY = (isGoalCelebration ? 11.2 : 14.2) + Math.sin(elapsed * 1.9) * 0.45;
+    const damp = 1 - Math.exp(-2.8 * dt);
+    stadium.skycamDrone.position.x += (targetX - stadium.skycamDrone.position.x) * damp;
+    stadium.skycamDrone.position.y += (targetY - stadium.skycamDrone.position.y) * damp;
+    stadium.skycamDrone.position.z += (targetZ - stadium.skycamDrone.position.z) * damp;
+    stadium.skycamDrone.lookAt(ballX, 0.5, ballZ);
+  }
 }

@@ -6,6 +6,7 @@ export type PlayerMode = 'solo' | 'coop' | 'versus';
 export type FormationStyle = 'balanced' | 'attack' | 'defense';
 export type CameraMode = 'dynamic' | 'broadcast' | 'close' | 'pro' | 'overhead';
 export type GameSpeed = 'slow' | 'normal' | 'fast';
+export type PlayerModelStyle = 'xbot' | 'robot' | 'procedural';
 export type TeamId = 'home' | 'away';
 
 export interface TeamKit {
@@ -43,6 +44,7 @@ export interface GameSettings {
   cameraZoom: number; // 0.6 (yakın) .. 1.55 (uzak)
   soundEnabled: boolean;
   highQuality: boolean;
+  playerModel: PlayerModelStyle;
 }
 
 export type PlayerRole = 'gk' | 'defender' | 'midfielder' | 'forward';
@@ -252,4 +254,5 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   cameraZoom: 1.0,
   soundEnabled: true,
   highQuality: true,
+  playerModel: 'xbot',
 };

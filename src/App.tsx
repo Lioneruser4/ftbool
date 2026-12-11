@@ -221,6 +221,7 @@ export default function App() {
 
   const updateMatchSettings = (next: MatchSettings) => {
     setMatchSettings(next);
+    engineRef.current?.updateMatchSettingsPreview(next);
     try {
       localStorage.setItem(STORAGE_KEY_MATCH, JSON.stringify(next));
     } catch {
