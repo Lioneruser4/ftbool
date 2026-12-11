@@ -381,8 +381,8 @@ export const GameHud: React.FC<GameHudProps> = ({
 
           <div className="text-[11px] text-slate-400 pt-1 border-t border-white/10">
             {hud.playerMode === 'solo'
-              ? 'E Pas · F/Tık Şut · Space Zıpla · C Kamera · +/- Zoom'
-              : '1P: WASD+E/F/Space · 2P: Oklar+Enter/L/K · C/+/-'}
+              ? 'E Pas · R Havadan Pas · F/Tık Şut · Space Zıpla · C Kamera · +/- Zoom'
+              : '1P: WASD+E/R/F/Space · 2P: Oklar+Enter/L/K · C/+/-'}
           </div>
         </div>
       )}

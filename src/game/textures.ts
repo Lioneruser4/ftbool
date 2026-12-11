@@ -1,5 +1,15 @@
 import * as THREE from 'three';
-import { GOAL_WIDTH, PITCH_LENGTH, PITCH_WIDTH } from './rules';
+import {
+  CENTER_CIRCLE_RADIUS,
+  PENALTY_ARC_RADIUS,
+  PENALTY_BOX_DEPTH,
+  PENALTY_BOX_HALF_Z,
+  PENALTY_SPOT_DIST,
+  PITCH_LENGTH,
+  PITCH_WIDTH,
+  SIX_YARD_DEPTH,
+  SIX_YARD_HALF_Z,
+} from './rules';
 
 export function createPitchTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -10,40 +20,53 @@ export function createPitchTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const w = canvas.width;
   const h = canvas.height;
 
-  // Base rich turf green
-  ctx.fillStyle = '#1f6f36';
+  // Deep stadium apron grass outside the chalk lines
+  ctx.fillStyle = '#17542a';
   ctx.fillRect(0, 0, w, h);
 
-  // Mowed vertical turf stripes (12 bands along pitch length)
-  const marginX = 110;
-  const marginZ = 78;
+  // Mowed turf stripes (18 vertical bands + subtle horizontal cross-cut sheen like FIFA/PES)
+  const marginX = 94;
+  const marginZ = 66;
   const playW = w - marginX * 2;
   const playH = h - marginZ * 2;
-  const stripeCount = 12;
+  const stripeCount = 18;
   const stripeW = playW / stripeCount;
 
+  // Inner lush base
+  ctx.fillStyle = '#1e6e36';
+  ctx.fillRect(marginX - 24, marginZ - 24, playW + 48, playH + 48);
+
   for (let i = 0; i < stripeCount; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#247a3c' : '#1d6932';
+    ctx.fillStyle = i % 2 === 0 ? '#247d3e' : '#1b6431';
     ctx.fillRect(marginX + i * stripeW, marginZ, stripeW + 1, playH);
   }
 
-  // Subtle organic grass blade speckle
-  for (let i = 0; i < 16000; i++) {
+  // Subtle horizontal cross-cut mow bands for authentic pro turf checkering
+  const rowBands = 10;
+  const rowH = playH / rowBands;
+  for (let r = 0; r < rowBands; r++) {
+    ctx.fillStyle =
+      r % 2 === 0 ? 'rgba(255, 255, 255, 0.024)' : 'rgba(0, 0, 0, 0.028)';
+    ctx.fillRect(marginX, marginZ + r * rowH, playW, rowH);
+  }
+
+  // Subtle organic grass blade speckle & subtle goal-mouth wear
+  for (let i = 0; i < 24000; i++) {
     const gx = Math.random() * w;
     const gy = Math.random() * h;
     ctx.fillStyle =
-      Math.random() > 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.045)';
+      Math.random() > 0.5 ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.045)';
     ctx.fillRect(gx, gy, 2, 2);
   }
 
-  // Crisp chalk pitch markings
+  // Crisp stadium chalk pitch markings synced 1:1 with rules.ts constants
   const scaleX = playW / PITCH_LENGTH;
   const scaleZ = playH / PITCH_WIDTH;
   const toPxX = (worldX: number) => marginX + (worldX + PITCH_LENGTH / 2) * scaleX;
   const toPxZ = (worldZ: number) => marginZ + (worldZ + PITCH_WIDTH / 2) * scaleZ;
 
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.92)';
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.94)';
+  ctx.lineWidth = 5;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -56,47 +79,76 @@ export function createPitchTexture(maxAnisotropy: number): THREE.CanvasTexture {
   ctx.lineTo(toPxX(0), marginZ + playH);
   ctx.stroke();
 
-  // Center circle & spot
+  // Center circle & spot (radius in meters -> elliptical correction if aspect differs)
+  const cy = toPxZ(0);
   ctx.beginPath();
-  ctx.arc(toPxX(0), toPxZ(0), 6.2 * scaleX, 0, Math.PI * 2);
+  ctx.ellipse(
+    toPxX(0),
+    cy,
+    CENTER_CIRCLE_RADIUS * scaleX,
+    CENTER_CIRCLE_RADIUS * scaleZ,
+    0,
+    0,
+    Math.PI * 2,
+  );
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.95)';
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.96)';
   ctx.beginPath();
-  ctx.arc(toPxX(0), toPxZ(0), 7, 0, Math.PI * 2);
+  ctx.arc(toPxX(0), cy, 6.5, 0, Math.PI * 2);
   ctx.fill();
 
   // Penalty boxes & 6-yard boxes (Left = Home -X, Right = Away +X)
-  const penDepth = 9.5 * scaleX;
-  const penHalfH = (GOAL_WIDTH * 1.15) * scaleZ;
-  const sixDepth = 3.6 * scaleX;
-  const sixHalfH = (GOAL_WIDTH * 0.68) * scaleZ;
-  const cy = toPxZ(0);
+  const penDepth = PENALTY_BOX_DEPTH * scaleX;
+  const penHalfH = PENALTY_BOX_HALF_Z * scaleZ;
+  const sixDepth = SIX_YARD_DEPTH * scaleX;
+  const sixHalfH = SIX_YARD_HALF_Z * scaleZ;
 
   // Left Penalty Box
   ctx.strokeRect(marginX, cy - penHalfH, penDepth, penHalfH * 2);
   ctx.strokeRect(marginX, cy - sixHalfH, sixDepth, sixHalfH * 2);
   // Left Penalty Spot & Arc
+  const leftSpotX = toPxX(-PITCH_LENGTH / 2 + PENALTY_SPOT_DIST);
   ctx.beginPath();
-  ctx.arc(toPxX(-PITCH_LENGTH / 2 + 6.6), cy, 5, 0, Math.PI * 2);
+  ctx.arc(leftSpotX, cy, 4.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(toPxX(-PITCH_LENGTH / 2 + 6.6), cy, 5.2 * scaleX, -0.68, 0.68);
+  ctx.ellipse(
+    leftSpotX,
+    cy,
+    PENALTY_ARC_RADIUS * scaleX,
+    PENALTY_ARC_RADIUS * scaleZ,
+    0,
+    -0.98,
+    0.98,
+  );
   ctx.stroke();
+  // Cleanly mask arc inside the penalty box
+  // (re-draw box interior arc cleanly via clipping is unnecessary since -0.98..0.98 starts outside 15m from 10.5m spot: cos(0.98)*8.4 = 4.68 > 4.5!)
 
   // Right Penalty Box
   ctx.strokeRect(marginX + playW - penDepth, cy - penHalfH, penDepth, penHalfH * 2);
   ctx.strokeRect(marginX + playW - sixDepth, cy - sixHalfH, sixDepth, sixHalfH * 2);
   // Right Penalty Spot & Arc
+  const rightSpotX = toPxX(PITCH_LENGTH / 2 - PENALTY_SPOT_DIST);
   ctx.beginPath();
-  ctx.arc(toPxX(PITCH_LENGTH / 2 - 6.6), cy, 5, 0, Math.PI * 2);
+  ctx.arc(rightSpotX, cy, 4.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(toPxX(PITCH_LENGTH / 2 - 6.6), cy, 5.2 * scaleX, Math.PI - 0.68, Math.PI + 0.68);
+  ctx.ellipse(
+    rightSpotX,
+    cy,
+    PENALTY_ARC_RADIUS * scaleX,
+    PENALTY_ARC_RADIUS * scaleZ,
+    0,
+    Math.PI - 0.98,
+    Math.PI + 0.98,
+  );
   ctx.stroke();
 
   // Corner arcs
-  const cornerR = 1.2 * scaleX;
+  const cornerRx = 1.4 * scaleX;
+  const cornerRz = 1.4 * scaleZ;
   const corners: Array<[number, number, number, number]> = [
     [marginX, marginZ, 0, Math.PI / 2],
     [marginX + playW, marginZ, Math.PI / 2, Math.PI],
@@ -105,9 +157,20 @@ export function createPitchTexture(maxAnisotropy: number): THREE.CanvasTexture {
   ];
   corners.forEach(([cx, cz, a0, a1]) => {
     ctx.beginPath();
-    ctx.arc(cx, cz, cornerR, a0, a1);
+    ctx.ellipse(cx, cz, cornerRx, cornerRz, 0, a0, a1);
     ctx.stroke();
   });
+
+  // Technical area dashed boxes along north touchline (-Z = top of canvas)
+  ctx.save();
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([8, 6]);
+  const techW = 9.0 * scaleX;
+  const techH = 2.6 * scaleZ;
+  ctx.strokeRect(toPxX(-15.5), marginZ - techH - 10, techW, techH);
+  ctx.strokeRect(toPxX(6.5), marginZ - techH - 10, techW, techH);
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -131,7 +194,7 @@ export function createGrassBumpTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(22, 14);
+  tex.repeat.set(34, 22);
   return tex;
 }
 
@@ -379,20 +442,23 @@ export function createAdBoardTexture(): THREE.CanvasTexture {
   canvas.width = 1024;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#0f172a';
+  ctx.fillStyle = '#090e1a';
   ctx.fillRect(0, 0, 1024, 128);
 
   const banners = [
-    { text: 'SAHA 3D ARENA', bg: '#166534', fg: '#f8fafc' },
-    { text: 'ŞAMPİYONLAR KUPASI', bg: '#1e293b', fg: '#facc15' },
-    { text: 'ADİL OYUN', bg: '#0f172a', fg: '#38bdf8' },
-    { text: 'SÜPER LİG 3D', bg: '#7f1d1d', fg: '#f8fafc' },
+    { text: 'SAHA 3D STADYUMU', bg: '#065f46', accent: '#34d399', fg: '#ffffff' },
+    { text: 'ŞAMPİYONLAR LİGİ', bg: '#1e3a8a', accent: '#facc15', fg: '#facc15' },
+    { text: 'ADİL OYUN · RESPECT', bg: '#0f172a', accent: '#38bdf8', fg: '#38bdf8' },
+    { text: 'SÜPER FİNAL 3D', bg: '#881337', accent: '#fbbf24', fg: '#ffffff' },
   ];
 
   banners.forEach((b, i) => {
     const x = i * 256;
     ctx.fillStyle = b.bg;
-    ctx.fillRect(x + 8, 10, 240, 108);
+    ctx.fillRect(x + 6, 8, 244, 112);
+    ctx.fillStyle = b.accent;
+    ctx.fillRect(x + 6, 8, 244, 6);
+    ctx.fillRect(x + 6, 114, 244, 6);
     ctx.fillStyle = b.fg;
     ctx.font = '800 22px "Barlow Condensed", sans-serif';
     ctx.textAlign = 'center';
@@ -403,6 +469,6 @@ export function createAdBoardTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
-  tex.repeat.set(4, 1);
+  tex.repeat.set(6, 1);
   return tex;
 }

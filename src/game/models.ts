@@ -1291,10 +1291,10 @@ export function createStadiumEnvironment(
 ): StadiumBundle {
   const group = new THREE.Group();
 
-  // 1. Extended outer stadium ground / lawn apron (prevents floating island void)
-  const outerGeo = new THREE.PlaneGeometry(360, 360);
+  // 1. Extended outer stadium grounds (eliminates floating void)
+  const outerGeo = new THREE.PlaneGeometry(520, 520);
   const outerMat = new THREE.MeshStandardMaterial({
-    color: '#173822',
+    color: '#112a1c',
     roughness: 0.94,
     metalness: 0.0,
   });
@@ -1304,11 +1304,11 @@ export function createStadiumEnvironment(
   outerGround.receiveShadow = true;
   group.add(outerGround);
 
-  // 2. Athletics track / perimeter apron around pitch
-  const apronGeo = new THREE.PlaneGeometry(PITCH_LENGTH + 18, PITCH_WIDTH + 14);
+  // 2. Pro Tartan / Technical Track Surround around Pitch
+  const apronGeo = new THREE.PlaneGeometry(PITCH_LENGTH + 20, PITCH_WIDTH + 17);
   const apronMat = new THREE.MeshStandardMaterial({
-    color: '#1b4332',
-    roughness: 0.9,
+    color: '#102a22',
+    roughness: 0.88,
   });
   const apron = new THREE.Mesh(apronGeo, apronMat);
   apron.rotation.x = -Math.PI / 2;
@@ -1316,15 +1316,17 @@ export function createStadiumEnvironment(
   apron.receiveShadow = true;
   group.add(apron);
 
-  // 3. Main Football Pitch with crisp markings
+  // 3. Main Football Pitch matched 1:1 to textures.ts margins (playW = 1860/2048, playH = 892/1024)
   const pitchTex = createPitchTexture(maxAnisotropy);
   const grassBump = createGrassBumpTexture();
-  const pitchGeo = new THREE.PlaneGeometry(PITCH_LENGTH + 6.4, PITCH_WIDTH + 5.2);
+  const pitchPlaneW = PITCH_LENGTH * (2048 / 1860);
+  const pitchPlaneH = PITCH_WIDTH * (1024 / 892);
+  const pitchGeo = new THREE.PlaneGeometry(pitchPlaneW, pitchPlaneH);
   const pitchMat = new THREE.MeshStandardMaterial({
     map: pitchTex,
     bumpMap: grassBump,
-    bumpScale: 0.04,
-    roughness: 0.85,
+    bumpScale: 0.028,
+    roughness: 0.86,
     metalness: 0.02,
   });
   const pitch = new THREE.Mesh(pitchGeo, pitchMat);
@@ -1333,67 +1335,100 @@ export function createStadiumEnvironment(
   pitch.receiveShadow = true;
   group.add(pitch);
 
-  // 4. Perimeter LED Advertising Boards
+  // 4. Perimeter Illuminated LED Advertising Boards
   const adTex = createAdBoardTexture();
   const adMat = new THREE.MeshStandardMaterial({
     map: adTex,
-    roughness: 0.45,
-    emissive: '#0f172a',
-    emissiveIntensity: 0.3,
+    roughness: 0.4,
+    emissive: '#1e293b',
+    emissiveMap: adTex,
+    emissiveIntensity: 0.42,
   });
-  const longBoardGeo = new THREE.BoxGeometry(PITCH_LENGTH + 6, 1.05, 0.25);
-  const shortBoardGeo = new THREE.BoxGeometry(0.25, 1.05, PITCH_WIDTH + 5);
+  const longBoardGeo = new THREE.BoxGeometry(PITCH_LENGTH + 8.4, 1.1, 0.28);
+  const shortBoardGeo = new THREE.BoxGeometry(0.28, 1.1, PITCH_WIDTH + 7.2);
 
+  const boardZ = PITCH_WIDTH / 2 + 4.15;
+  const boardX = PITCH_LENGTH / 2 + 4.75;
   const boardN = new THREE.Mesh(longBoardGeo, adMat);
-  boardN.position.set(0, 0.525, -(PITCH_WIDTH / 2 + 3.2));
+  boardN.position.set(0, 0.55, -boardZ);
   const boardS = new THREE.Mesh(longBoardGeo, adMat);
-  boardS.position.set(0, 0.525, PITCH_WIDTH / 2 + 3.2);
+  boardS.position.set(0, 0.55, boardZ);
   const boardW = new THREE.Mesh(shortBoardGeo, adMat);
-  boardW.position.set(-(PITCH_LENGTH / 2 + 3.8), 0.525, 0);
+  boardW.position.set(-boardX, 0.55, 0);
   const boardE = new THREE.Mesh(shortBoardGeo, adMat);
-  boardE.position.set(PITCH_LENGTH / 2 + 3.8, 0.525, 0);
+  boardE.position.set(boardX, 0.55, 0);
   group.add(boardN, boardS, boardW, boardE);
 
-  // 5. Multi-Tier Stadium Grandstands around all 4 sides
+  // 5. Enclosed 2-Tier Pro Stadium Grandstands + Corner Quadrants
   const concreteMat = new THREE.MeshStandardMaterial({
-    color: '#28313e',
-    roughness: 0.88,
-    metalness: 0.05,
+    color: '#293548',
+    roughness: 0.86,
+    metalness: 0.08,
   });
-  const tierAccentMat = new THREE.MeshStandardMaterial({
-    color: '#1e293b',
+  const seatRowMat = new THREE.MeshStandardMaterial({
+    color: '#172a4a',
     roughness: 0.72,
-    metalness: 0.15,
+    metalness: 0.14,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: '#1e293b',
+    roughness: 0.55,
+    metalness: 0.35,
+  });
+  const fasciaMat = new THREE.MeshStandardMaterial({
+    color: '#e2e8f0',
+    emissive: '#cbd5e1',
+    emissiveIntensity: 0.35,
+    roughness: 0.35,
   });
 
   const crowdPositions: Array<{ x: number; y: number; z: number; rotY: number }> = [];
+  const tierCount = 6;
 
   const addStand = (
     cx: number,
     cz: number,
     length: number,
     rotY: number,
+    seatStep = 2.25,
+    includeRoof = true,
   ) => {
     const standGroup = new THREE.Group();
     standGroup.position.set(cx, 0, cz);
     standGroup.rotation.y = rotY;
 
+    // Front pitch-facing concrete wall & white stadium fascia trim
+    const frontWall = new THREE.Mesh(
+      new THREE.BoxGeometry(length, 1.25, 0.55),
+      concreteMat,
+    );
+    frontWall.position.set(0, 0.625, -0.9);
+    standGroup.add(frontWall);
+
+    const frontTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(length, 0.22, 0.62),
+      fasciaMat,
+    );
+    frontTrim.position.set(0, 1.28, -0.9);
+    standGroup.add(frontTrim);
+
     // Local +Z faces AWAY from the pitch, local -Z faces TOWARD the pitch
-    for (let t = 0; t < 4; t++) {
-      const stepGeo = new THREE.BoxGeometry(length, 1.05, 1.9);
+    for (let t = 0; t < tierCount; t++) {
+      const stepGeo = new THREE.BoxGeometry(length, 1.0, 1.85);
       const stepMesh = new THREE.Mesh(
         stepGeo,
-        t % 2 === 0 ? concreteMat : tierAccentMat,
+        t % 2 === 0 ? seatRowMat : concreteMat,
       );
-      stepMesh.position.set(0, 0.52 + t * 0.95, t * 1.85);
+      const yPos = 0.85 + t * 0.96;
+      const zPos = t * 1.75;
+      stepMesh.position.set(0, yPos, zPos);
       stepMesh.receiveShadow = true;
       standGroup.add(stepMesh);
 
       // Sample crowd seats along each tier facing -Z (toward pitch)
-      const seatStep = 1.85;
-      for (let sx = -length / 2 + 1.5; sx <= length / 2 - 1.5; sx += seatStep) {
-        if (Math.random() > 0.14) {
-          const local = new THREE.Vector3(sx, 1.08 + t * 0.95, t * 1.85);
+      for (let sx = -length / 2 + 1.8; sx <= length / 2 - 1.8; sx += seatStep) {
+        if (Math.random() > 0.12) {
+          const local = new THREE.Vector3(sx, yPos + 0.52, zPos);
           local.applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
           crowdPositions.push({
             x: cx + local.x,
@@ -1405,33 +1440,52 @@ export function createStadiumEnvironment(
       }
     }
 
-    // Outer back wall behind the highest tier (+Z outer edge)
-    const wallGeo = new THREE.BoxGeometry(length, 5.2, 0.65);
+    // Outer back wall behind the highest tier
+    const wallGeo = new THREE.BoxGeometry(length, 8.2, 0.75);
     const wall = new THREE.Mesh(wallGeo, concreteMat);
-    wall.position.set(0, 2.6, 6.8);
+    wall.position.set(0, 4.1, tierCount * 1.75 + 0.6);
     standGroup.add(wall);
 
-    // Sleek stadium roof canopy over upper tiers
-    const roofGeo = new THREE.BoxGeometry(length + 0.8, 0.32, 6.2);
-    const roof = new THREE.Mesh(roofGeo, tierAccentMat);
-    roof.position.set(0, 6.2, 4.2);
-    roof.rotation.x = -0.1;
-    standGroup.add(roof);
+    if (includeRoof) {
+      // Cantilevered pro stadium roof canopy + bright illuminated fascia strip
+      const roofGeo = new THREE.BoxGeometry(length + 1.0, 0.38, 10.6);
+      const roof = new THREE.Mesh(roofGeo, roofMat);
+      roof.position.set(0, 9.6, tierCount * 1.05);
+      roof.rotation.x = -0.09;
+      standGroup.add(roof);
+
+      const roofRim = new THREE.Mesh(
+        new THREE.BoxGeometry(length + 1.0, 0.24, 0.3),
+        fasciaMat,
+      );
+      roofRim.position.set(0, 9.1, tierCount * 1.05 - 5.25);
+      standGroup.add(roofRim);
+    }
 
     group.add(standGroup);
   };
 
-  // North (-Z), South (+Z), West (-X), East (+X) grandstands all facing inward
-  addStand(0, -(PITCH_WIDTH / 2 + 5.8), PITCH_LENGTH + 6, Math.PI);
-  addStand(0, PITCH_WIDTH / 2 + 5.8, PITCH_LENGTH + 6, 0);
-  addStand(-(PITCH_LENGTH / 2 + 6.8), 0, PITCH_WIDTH + 5, -Math.PI / 2);
-  addStand(PITCH_LENGTH / 2 + 6.8, 0, PITCH_WIDTH + 5, Math.PI / 2);
+  // North (-Z), South (+Z), West (-X), East (+X) main grandstands
+  const sideStandZ = PITCH_WIDTH / 2 + 7.4;
+  const endStandX = PITCH_LENGTH / 2 + 8.4;
+  addStand(0, -sideStandZ, PITCH_LENGTH + 4, Math.PI, 2.2, true);
+  addStand(0, sideStandZ, PITCH_LENGTH + 4, 0, 2.2, true);
+  addStand(-endStandX, 0, PITCH_WIDTH + 2, -Math.PI / 2, 2.2, true);
+  addStand(endStandX, 0, PITCH_WIDTH + 2, Math.PI / 2, 2.2, true);
 
-  // 6. Instanced Crowd Spectators (varied jersey tints + celebration bounce)
+  // 4 Corner Stadium Bowl Quadrants linking all four sides cleanly
+  const cornerStandX = PITCH_LENGTH / 2 + 5.8;
+  const cornerStandZ = PITCH_WIDTH / 2 + 5.2;
+  addStand(-cornerStandX, -cornerStandZ, 12.5, -Math.PI * 0.75, 2.4, false);
+  addStand(cornerStandX, -cornerStandZ, 12.5, Math.PI * 0.75, 2.4, false);
+  addStand(-cornerStandX, cornerStandZ, 12.5, -Math.PI * 0.25, 2.4, false);
+  addStand(cornerStandX, cornerStandZ, 12.5, Math.PI * 0.25, 2.4, false);
+
+  // 6. Instanced Crowd Spectators
   const spectatorGeo = new THREE.CapsuleGeometry(0.24, 0.42, 4, 8);
   const spectatorMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
-    roughness: 0.78,
+    roughness: 0.76,
   });
   const crowdMesh = new THREE.InstancedMesh(
     spectatorGeo,
@@ -1444,9 +1498,9 @@ export function createStadiumEnvironment(
     new THREE.Color('#ef4444'),
     new THREE.Color('#3b82f6'),
     new THREE.Color('#f8fafc'),
-    new THREE.Color('#f59e0b'),
+    new THREE.Color('#facc15'),
     new THREE.Color('#10b981'),
-    new THREE.Color('#475569'),
+    new THREE.Color('#64748b'),
   ];
   const dummy = new THREE.Object3D();
 
@@ -1466,7 +1520,7 @@ export function createStadiumEnvironment(
   crowdMesh.computeBoundingSphere();
   group.add(crowdMesh);
 
-  // 7. 4 Tall Corner Floodlight Towers (prominent stadium landmarks!)
+  // 7. 4 Tall Corner Floodlight Towers
   const towerSteelMat = new THREE.MeshStandardMaterial({
     color: '#475569',
     roughness: 0.38,
@@ -1475,20 +1529,20 @@ export function createStadiumEnvironment(
   const floodPanelMat = new THREE.MeshStandardMaterial({
     color: '#fffbeb',
     emissive: '#fef3c7',
-    emissiveIntensity: 1.8,
+    emissiveIntensity: 1.95,
     roughness: 0.2,
   });
 
   const towerOffsets: Array<[number, number]> = [
-    [-(PITCH_LENGTH / 2 + 12), -(PITCH_WIDTH / 2 + 11)],
-    [PITCH_LENGTH / 2 + 12, -(PITCH_WIDTH / 2 + 11)],
-    [-(PITCH_LENGTH / 2 + 12), PITCH_WIDTH / 2 + 11],
-    [PITCH_LENGTH / 2 + 12, PITCH_WIDTH / 2 + 11],
+    [-(PITCH_LENGTH / 2 + 16.5), -(PITCH_WIDTH / 2 + 14.5)],
+    [PITCH_LENGTH / 2 + 16.5, -(PITCH_WIDTH / 2 + 14.5)],
+    [-(PITCH_LENGTH / 2 + 16.5), PITCH_WIDTH / 2 + 14.5],
+    [PITCH_LENGTH / 2 + 16.5, PITCH_WIDTH / 2 + 14.5],
   ];
 
-  const mastGeo = new THREE.CylinderGeometry(0.32, 0.55, 22, 10);
-  const headFrameGeo = new THREE.BoxGeometry(3.8, 1.9, 0.45);
-  const lampFaceGeo = new THREE.PlaneGeometry(3.4, 1.5);
+  const mastGeo = new THREE.CylinderGeometry(0.4, 0.68, 29, 10);
+  const headFrameGeo = new THREE.BoxGeometry(4.8, 2.3, 0.55);
+  const lampFaceGeo = new THREE.PlaneGeometry(4.3, 1.85);
 
   const proceduralFloodTowers: THREE.Object3D[] = [];
   towerOffsets.forEach(([tx, tz]) => {
@@ -1496,16 +1550,16 @@ export function createStadiumEnvironment(
     tower.position.set(tx, 0, tz);
 
     const mast = new THREE.Mesh(mastGeo, towerSteelMat);
-    mast.position.y = 11;
+    mast.position.y = 14.5;
     tower.add(mast);
 
     const head = new THREE.Group();
-    head.position.set(0, 22, 0);
+    head.position.set(0, 29, 0);
     head.lookAt(0, 0, 0);
 
     const frame = new THREE.Mesh(headFrameGeo, towerSteelMat);
     const face = new THREE.Mesh(lampFaceGeo, floodPanelMat);
-    face.position.z = 0.25;
+    face.position.z = 0.3;
     head.add(frame, face);
     tower.add(head);
 
@@ -1514,9 +1568,9 @@ export function createStadiumEnvironment(
   });
 
   // 8. Corner Flags
-  const flagPoleGeo = new THREE.CylinderGeometry(0.025, 0.025, 1.35, 8);
+  const flagPoleGeo = new THREE.CylinderGeometry(0.028, 0.028, 1.45, 8);
   const flagPoleMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.3 });
-  const flagClothGeo = new THREE.PlaneGeometry(0.45, 0.3, 4, 2);
+  const flagClothGeo = new THREE.PlaneGeometry(0.5, 0.34, 4, 2);
   const flagClothMat = new THREE.MeshStandardMaterial({
     color: '#ef4444',
     side: THREE.DoubleSide,
@@ -1533,9 +1587,9 @@ export function createStadiumEnvironment(
   ];
   cornerCoords.forEach(([cx, cz]) => {
     const pole = new THREE.Mesh(flagPoleGeo, flagPoleMat);
-    pole.position.set(cx, 0.675, cz);
+    pole.position.set(cx, 0.725, cz);
     const cloth = new THREE.Mesh(flagClothGeo, flagClothMat);
-    cloth.position.set(cx + 0.22, 1.2, cz);
+    cloth.position.set(cx + 0.24, 1.28, cz);
     group.add(pole, cloth);
     cornerFlags.push(cloth);
     proceduralCornerNodes.push(pole, cloth);
@@ -1610,7 +1664,6 @@ export function attachStadiumGltfProps(
 ): boolean {
   if (stadium.propsAttached) return true;
 
-  // Verify at least core props are cached before assembling
   const dugoutCheck = glbAssets.getCached('dugout');
   if (!dugoutCheck) return false;
 
@@ -1638,24 +1691,23 @@ export function attachStadiumGltfProps(
     }
   }
 
-  // 2. Replace corner floodlights with real 3D GLB floodlight masts
+  // 2. Replace corner floodlights with real 3D GLB floodlight masts scaled for 92x58m stadium
   if (glbAssets.getCached('floodlight_mast')) {
     stadium.proceduralFloodTowers.forEach((t) => {
       t.visible = false;
     });
     const towers: Array<[number, number]> = [
-      [-(PITCH_LENGTH / 2 + 12), -(PITCH_WIDTH / 2 + 11)],
-      [PITCH_LENGTH / 2 + 12, -(PITCH_WIDTH / 2 + 11)],
-      [-(PITCH_LENGTH / 2 + 12), PITCH_WIDTH / 2 + 11],
-      [PITCH_LENGTH / 2 + 12, PITCH_WIDTH / 2 + 11],
+      [-(PITCH_LENGTH / 2 + 16.5), -(PITCH_WIDTH / 2 + 14.5)],
+      [PITCH_LENGTH / 2 + 16.5, -(PITCH_WIDTH / 2 + 14.5)],
+      [-(PITCH_LENGTH / 2 + 16.5), PITCH_WIDTH / 2 + 14.5],
+      [PITCH_LENGTH / 2 + 16.5, PITCH_WIDTH / 2 + 14.5],
     ];
     for (const [tx, tz] of towers) {
       const mast = glbAssets.cloneStatic('floodlight_mast');
       if (mast) {
         mast.root.position.set(tx, 0, tz);
-        mast.root.scale.setScalar(1.85);
+        mast.root.scale.setScalar(2.35);
         mast.root.lookAt(0, 0, 0);
-        // Make lamp faces glow warmly
         mast.root.traverse((child) => {
           const mesh = child as THREE.Mesh;
           if (!mesh.isMesh || !mesh.material) return;
@@ -1664,7 +1716,7 @@ export function attachStadiumGltfProps(
             const std = m as THREE.MeshStandardMaterial;
             if ((std.name || '').toLowerCase() === 'amber') {
               std.emissive = new THREE.Color('#fef3c7');
-              std.emissiveIntensity = 1.6;
+              std.emissiveIntensity = 1.75;
             }
           });
         });
@@ -1673,12 +1725,12 @@ export function attachStadiumGltfProps(
     }
   }
 
-  // 3. Home & Away 6-Seat Team Dugouts along the north touchline
-  const dugoutZ = -(PITCH_WIDTH / 2 + 4.35);
+  // 3. Home & Away 6-Seat Team Dugouts aligned with technical areas along north touchline
+  const dugoutZ = -(PITCH_WIDTH / 2 + 5.25);
   const homeDugout = glbAssets.cloneStatic('dugout');
   if (homeDugout) {
-    homeDugout.root.position.set(-7.5, 0, dugoutZ);
-    homeDugout.root.scale.setScalar(1.15);
+    homeDugout.root.position.set(-11.0, 0, dugoutZ);
+    homeDugout.root.scale.setScalar(1.22);
     tintGltfMaterial(homeDugout.root, 'blue', homePrimary);
     setGroupShadows(homeDugout.root, castShadows);
     stadium.gltfPropsGroup.add(homeDugout.root);
@@ -1687,8 +1739,8 @@ export function attachStadiumGltfProps(
 
   const awayDugout = glbAssets.cloneStatic('dugout');
   if (awayDugout) {
-    awayDugout.root.position.set(7.5, 0, dugoutZ);
-    awayDugout.root.scale.setScalar(1.15);
+    awayDugout.root.position.set(11.0, 0, dugoutZ);
+    awayDugout.root.scale.setScalar(1.22);
     tintGltfMaterial(awayDugout.root, 'blue', awayPrimary);
     setGroupShadows(awayDugout.root, castShadows);
     stadium.gltfPropsGroup.add(awayDugout.root);
@@ -1698,14 +1750,14 @@ export function attachStadiumGltfProps(
   // 4. Tactics Easel & Wheeled Ball Cart beside the dugouts
   const easelH = glbAssets.cloneStatic('tactics_easel');
   if (easelH) {
-    easelH.root.position.set(-4.3, 0, dugoutZ + 0.55);
+    easelH.root.position.set(-5.8, 0, dugoutZ + 0.65);
     easelH.root.rotation.y = -0.35;
     setGroupShadows(easelH.root, castShadows);
     stadium.gltfPropsGroup.add(easelH.root);
   }
   const cart = glbAssets.cloneStatic('ball_cart');
   if (cart) {
-    cart.root.position.set(4.1, 0, dugoutZ + 0.6);
+    cart.root.position.set(5.6, 0, dugoutZ + 0.65);
     cart.root.rotation.y = 0.25;
     setGroupShadows(cart.root, castShadows);
     stadium.gltfPropsGroup.add(cart.root);
@@ -1715,12 +1767,12 @@ export function attachStadiumGltfProps(
   const plinth = glbAssets.cloneStatic('trophy_plinth');
   const trophy = glbAssets.cloneStatic('trophy');
   if (plinth && trophy) {
-    plinth.root.position.set(0, 0, dugoutZ + 0.55);
+    plinth.root.position.set(0, 0, dugoutZ + 0.65);
     setGroupShadows(plinth.root, castShadows);
     stadium.gltfPropsGroup.add(plinth.root);
 
     const trophyGroup = new THREE.Group();
-    trophyGroup.position.set(0, 0.87, dugoutZ + 0.55);
+    trophyGroup.position.set(0, 0.87, dugoutZ + 0.65);
     trophy.root.scale.setScalar(1.45);
     trophy.root.traverse((c) => {
       const m = c as THREE.Mesh;
@@ -1741,17 +1793,17 @@ export function attachStadiumGltfProps(
   // 6. Elevated Stadium Scoreboard behind the north stand
   const scoreboard = glbAssets.cloneStatic('scoreboard');
   if (scoreboard) {
-    scoreboard.root.position.set(0, 3.6, -(PITCH_WIDTH / 2 + 12.6));
-    scoreboard.root.scale.setScalar(2.4);
+    scoreboard.root.position.set(0, 5.2, -(PITCH_WIDTH / 2 + 19.8));
+    scoreboard.root.scale.setScalar(3.2);
     setGroupShadows(scoreboard.root, castShadows);
     stadium.gltfPropsGroup.add(scoreboard.root);
   }
 
   // 7. Animated Broadcast Tripod Cameras behind goals & touchline
   const camSpots: Array<[number, number, number]> = [
-    [-(PITCH_LENGTH / 2 + 4.8), 6.4, Math.PI * 0.65],
-    [PITCH_LENGTH / 2 + 4.8, -6.4, -Math.PI * 0.35],
-    [0, PITCH_WIDTH / 2 + 4.4, Math.PI],
+    [-(PITCH_LENGTH / 2 + 6.4), 9.2, Math.PI * 0.65],
+    [PITCH_LENGTH / 2 + 6.4, -9.2, -Math.PI * 0.35],
+    [0, PITCH_WIDTH / 2 + 5.2, Math.PI],
   ];
   for (const [cx, cz, rot] of camSpots) {
     const cam = glbAssets.cloneStatic('camera_tripod');
@@ -1772,10 +1824,10 @@ export function attachStadiumGltfProps(
   const drone = glbAssets.cloneStatic('skycam_drone');
   if (drone) {
     const droneHolder = new THREE.Group();
-    drone.root.scale.setScalar(1.85);
+    drone.root.scale.setScalar(2.0);
     setGroupShadows(drone.root, castShadows);
     droneHolder.add(drone.root);
-    droneHolder.position.set(0, 14.5, -6);
+    droneHolder.position.set(0, 18.5, -8);
     stadium.gltfPropsGroup.add(droneHolder);
     stadium.skycamDrone = droneHolder;
     if (drone.animations.length > 0) {
@@ -1790,28 +1842,30 @@ export function attachStadiumGltfProps(
   // 9. Broadcast Truck parked outside west grandstand
   const truck = glbAssets.cloneStatic('broadcast_truck');
   if (truck) {
-    truck.root.position.set(-(PITCH_LENGTH / 2 + 18.5), 0, 10);
+    truck.root.position.set(-(PITCH_LENGTH / 2 + 27.0), 0, 14);
     truck.root.rotation.y = 0.22;
-    truck.root.scale.setScalar(1.25);
+    truck.root.scale.setScalar(1.35);
     setGroupShadows(truck.root, castShadows);
     stadium.gltfPropsGroup.add(truck.root);
   }
 
-  // 10. Park Trees surrounding the outer stadium grounds
+  // 10. Park Trees surrounding the outer stadium perimeter (outside stands!)
   if (glbAssets.getCached('park_tree')) {
+    const px = PITCH_LENGTH / 2 + 24;
+    const pz = PITCH_WIDTH / 2 + 23;
     const treeRing: Array<[number, number, number]> = [
-      [-40, -32, 1.3],
-      [-24, -34, 1.15],
-      [24, -34, 1.25],
-      [40, -32, 1.35],
-      [-40, 32, 1.2],
-      [-22, 34, 1.4],
-      [22, 34, 1.15],
-      [40, 32, 1.3],
-      [-46, -14, 1.35],
-      [-46, 14, 1.25],
-      [46, -14, 1.3],
-      [46, 14, 1.2],
+      [-px, -pz, 1.5],
+      [-px * 0.45, -pz - 2, 1.35],
+      [px * 0.45, -pz - 2, 1.45],
+      [px, -pz, 1.55],
+      [-px, pz, 1.4],
+      [-px * 0.45, pz + 2, 1.6],
+      [px * 0.45, pz + 2, 1.35],
+      [px, pz, 1.5],
+      [-px - 6, -18, 1.55],
+      [-px - 6, 18, 1.45],
+      [px + 6, -18, 1.5],
+      [px + 6, 18, 1.4],
     ];
     treeRing.forEach(([tx, tz, sc], idx) => {
       const tree = glbAssets.cloneStatic('park_tree');
@@ -1845,9 +1899,9 @@ export function updateStadiumGltfProps(
   }
 
   if (stadium.skycamDrone) {
-    const targetX = ballX * 0.55 + Math.sin(elapsed * 0.45) * 4.5;
-    const targetZ = ballZ * 0.55 - 5.5 + Math.cos(elapsed * 0.35) * 3.0;
-    const targetY = (isGoalCelebration ? 11.2 : 14.2) + Math.sin(elapsed * 1.9) * 0.45;
+    const targetX = ballX * 0.55 + Math.sin(elapsed * 0.45) * 6.5;
+    const targetZ = ballZ * 0.55 - 7.5 + Math.cos(elapsed * 0.35) * 4.2;
+    const targetY = (isGoalCelebration ? 14.2 : 18.8) + Math.sin(elapsed * 1.9) * 0.55;
     const damp = 1 - Math.exp(-2.8 * dt);
     stadium.skycamDrone.position.x += (targetX - stadium.skycamDrone.position.x) * damp;
     stadium.skycamDrone.position.y += (targetY - stadium.skycamDrone.position.y) * damp;

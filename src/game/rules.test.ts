@@ -7,6 +7,7 @@ import {
   PITCH_HALF_X,
   PITCH_HALF_Z,
   computeBotDecision,
+  computeLoftedPassVelocity,
   computePassVelocity,
   computeShotVelocity,
   createFormationSlots,
@@ -26,12 +27,11 @@ test('detectGoal identifies home and away goals and ignores over-bar or wide sho
   assert.equal(detectGoal({ x: PITCH_HALF_X + BALL_RADIUS, y: 1.0, z: 0 }), 'home');
   assert.equal(detectGoal({ x: -PITCH_HALF_X - BALL_RADIUS, y: 1.0, z: 2.0 }), 'away');
   assert.equal(detectGoal({ x: PITCH_HALF_X + 0.5, y: GOAL_HEIGHT + 0.2, z: 0 }), null);
-  assert.equal(detectGoal({ x: PITCH_HALF_X + 0.5, y: 1.0, z: 5.5 }), null);
+  assert.equal(detectGoal({ x: PITCH_HALF_X + 0.5, y: 1.0, z: 6.2 }), null);
   assert.equal(detectGoal({ x: 10, y: 0.24, z: 0 }), null);
 });
 
 test('detectOutOfBounds distinguishes throw-in, corner, and goal kick cleanly', () => {
-  // Sideline out touched by home -> throwin for away
   const throwIn = detectOutOfBounds({
     x: 5,
     y: 0.24,
@@ -41,27 +41,24 @@ test('detectOutOfBounds distinguishes throw-in, corner, and goal kick cleanly', 
   assert.equal(throwIn?.type, 'throwin');
   assert.equal(throwIn?.awardedTeam, 'away');
 
-  // Endline out over away line touched by away defender -> corner for home
   const corner = detectOutOfBounds({
     x: PITCH_HALF_X + 0.5,
     y: 0.5,
-    z: 8,
+    z: 10,
     lastTouchTeam: 'away',
   });
   assert.equal(corner?.type, 'corner');
   assert.equal(corner?.awardedTeam, 'home');
 
-  // Endline out over away line touched by home attacker -> goal kick for away
   const goalKick = detectOutOfBounds({
     x: PITCH_HALF_X + 0.5,
     y: 0.5,
-    z: -8,
+    z: -10,
     lastTouchTeam: 'home',
   });
   assert.equal(goalKick?.type, 'goalkick');
   assert.equal(goalKick?.awardedTeam, 'away');
 
-  // Goal itself is NOT out of bounds
   const isGoal = detectOutOfBounds({
     x: PITCH_HALF_X + 0.5,
     y: 1.0,
@@ -77,20 +74,25 @@ test('evaluateMatchOutcome resolves victory, defeat, and draw accurately', () =>
   assert.equal(evaluateMatchOutcome({ homeScore: 2, awayScore: 2 }), 'draw');
 });
 
-test('computeShotVelocity scales speed and loft within realistic calibrated range', () => {
-  const lowShot = computeShotVelocity(15, 0, 1, 0, 0.2, PITCH_HALF_X);
-  const highShot = computeShotVelocity(15, 0, 1, 0, 1.0, PITCH_HALF_X);
+test('computeShotVelocity scales speed and loft within realistic PES/FIFA range', () => {
+  const lowShot = computeShotVelocity(28, 0, 1, 0, 0.2, PITCH_HALF_X);
+  const highShot = computeShotVelocity(28, 0, 1, 0, 1.0, PITCH_HALF_X);
 
   assert.ok(highShot.vx > lowShot.vx);
   assert.ok(highShot.vy > lowShot.vy);
-  assert.ok(highShot.vx <= 23.5);
+  assert.ok(highShot.vx <= 26);
 });
 
-test('computePassVelocity leads moving receiver at calibrated speed', () => {
-  const vel = computePassVelocity(0, 0, 10, 0, 0, 5);
+test('computePassVelocity and computeLoftedPassVelocity produce calibrated ground and aerial passes', () => {
+  const vel = computePassVelocity(0, 0, 14, 0, 0, 5);
   assert.ok(vel.vx > 0);
   assert.ok(vel.vz > 0);
-  assert.ok(Math.hypot(vel.vx, vel.vz) <= 16);
+  assert.ok(Math.hypot(vel.vx, vel.vz) <= 19);
+
+  const lofted = computeLoftedPassVelocity(-40, 0, 12, 10, 4, 0);
+  assert.ok(lofted.vx > 0);
+  assert.ok(lofted.vz > 0);
+  assert.ok(lofted.vy >= 6.4, `expected aerial vy >= 6.4, got ${lofted.vy}`);
 });
 
 test('findBestPassTarget picks open forward teammate over behind goalkeeper', () => {
@@ -115,9 +117,9 @@ test('smart AI bots shoot when in range, dive as goalkeeper, and scale with diff
   const ball = createInitialBall();
 
   const awayForward = players.find((p) => p.team === 'away' && p.role === 'forward')!;
-  awayForward.x = -16;
+  awayForward.x = -PITCH_HALF_X + 14;
   awayForward.z = 1;
-  ball.x = -16;
+  ball.x = awayForward.x;
   ball.z = 1;
   ball.ownerId = awayForward.id;
 
@@ -128,7 +130,7 @@ test('smart AI bots shoot when in range, dive as goalkeeper, and scale with diff
   const homeGk = players.find((p) => p.team === 'home' && p.role === 'gk')!;
   homeGk.z = -1.5;
   ball.ownerId = null;
-  ball.x = -18;
+  ball.x = -PITCH_HALF_X + 10;
   ball.z = 2.4;
   ball.vx = -22;
   ball.vz = 1.0;
@@ -139,9 +141,39 @@ test('smart AI bots shoot when in range, dive as goalkeeper, and scale with diff
   assert.ok(DIFFICULTY_PROFILES.hard.botSpeedMultiplier > DIFFICULTY_PROFILES.easy.botSpeedMultiplier);
 });
 
-test('squad formations support 5v5, 7v7, 11v11 and coop/versus 2-player slots', () => {
+test('goalkeeper distributes via lofted aerial pass to near or far teammate and never kicks to opponent', () => {
+  const players = createInitialPlayers(11, 'balanced', 'balanced', 'solo');
+  const ball = createInitialBall();
+  const homeGk = players.find((p) => p.team === 'home' && p.role === 'gk')!;
+  ball.x = homeGk.x;
+  ball.z = homeGk.z;
+  ball.ownerId = homeGk.id;
+
+  // Opponent forward pressing just outside box
+  const awayStriker = players.find((p) => p.team === 'away' && p.role === 'forward' && p.number === 9)!;
+  awayStriker.x = homeGk.x + 9.0;
+  awayStriker.z = 0.5;
+
+  const longDecision = computeBotDecision(homeGk, players, ball, 'medium', false, 0.25);
+  assert.equal(longDecision.action, 'lofted_pass');
+  assert.ok(longDecision.targetX > homeGk.x + 18, `expected long target upfield, got ${longDecision.targetX}`);
+
+  // When no presser is near and roll favors near/medium option, picks an open teammate (not own feet, not opponent)
+  awayStriker.x = 12;
+  const nearOrMedDecision = computeBotDecision(homeGk, players, ball, 'medium', false, 0.85);
+  assert.ok(nearOrMedDecision.action === 'pass' || nearOrMedDecision.action === 'lofted_pass');
+  assert.ok(
+    Math.hypot(nearOrMedDecision.targetX - homeGk.x, nearOrMedDecision.targetZ - homeGk.z) >= 8.0,
+    'GK must never kick ball right in front of own feet',
+  );
+});
+
+test('squad formations support 5v5, 7v7, spacious 11v11 and coop/versus 2-player slots', () => {
+  assert.ok(PITCH_HALF_X >= 44 && PITCH_HALF_Z >= 28, 'pitch must be full-scale for 11v11');
   const f11 = createFormationSlots(11, 'home', 'balanced');
   assert.equal(f11.length, 11);
+  const maxWidthZ = Math.max(...f11.map((s) => Math.abs(s.z)));
+  assert.ok(maxWidthZ >= 18, '11v11 should utilize wide flanks');
 
   const coopPlayers = createInitialPlayers(7, 'balanced', 'balanced', 'coop');
   assert.equal(coopPlayers.length, 14);
@@ -161,13 +193,12 @@ test('squad formations support 5v5, 7v7, 11v11 and coop/versus 2-player slots', 
 test('FIFA goalkeeper holds calm angle-bisector zone and off-ball bots do not clump', () => {
   const players = createInitialPlayers(5, 'balanced', 'balanced', 'solo');
   const ball = createInitialBall();
-  ball.x = 12;
-  ball.z = 8;
+  ball.x = 18;
+  ball.z = 10;
 
   const homeGk = players.find((p) => p.team === 'home' && p.role === 'gk')!;
   const gkDecision = computeBotDecision(homeGk, players, ball, 'medium', false);
-  // GK stays near own goal box on angle bisector instead of sprinting into midfield
-  assert.ok(gkDecision.targetX < -PITCH_HALF_X + 3.5);
+  assert.ok(gkDecision.targetX < -PITCH_HALF_X + 5.0);
 
   const homeDef = players.find((p) => p.team === 'home' && p.role === 'defender')!;
   const defDecision = computeBotDecision(homeDef, players, ball, 'medium', false);
@@ -178,53 +209,48 @@ test('bots actively pass forward or laterally when open or after holding ball', 
   const players = createInitialPlayers(5, 'balanced', 'balanced', 'solo');
   const ball = createInitialBall();
 
-  // Away defender holds the ball in own half for 0.6s -> should pass to open midfielder/forward
   const awayDef = players.find((p) => p.team === 'away' && p.role === 'defender')!;
-  awayDef.x = 17;
-  awayDef.z = 5;
-  awayDef.dribbleTimer = 0.65;
+  awayDef.x = 27;
+  awayDef.z = 8;
+  awayDef.dribbleTimer = 0.95;
   ball.x = awayDef.x;
   ball.z = awayDef.z;
   ball.ownerId = awayDef.id;
 
   const passDecision = computeBotDecision(awayDef, players, ball, 'easy', true);
-  assert.equal(passDecision.action, 'pass');
+  assert.ok(passDecision.action === 'pass' || passDecision.action === 'lofted_pass');
 
-  // Pressured midfielder should pass cleanly to open forward
   const awayMid = players.find((p) => p.team === 'away' && p.role === 'midfielder')!;
   const homePresser = players.find((p) => p.team === 'home' && p.role === 'forward')!;
-  awayMid.x = 8;
+  awayMid.x = 14;
   awayMid.z = 0;
   awayMid.dribbleTimer = 0.1;
-  homePresser.x = 5.5;
+  homePresser.x = 11.2;
   homePresser.z = 1.0;
   ball.x = awayMid.x;
   ball.z = awayMid.z;
   ball.ownerId = awayMid.id;
 
   const pressuredPass = computeBotDecision(awayMid, players, ball, 'medium', true);
-  assert.equal(pressuredPass.action, 'pass');
+  assert.ok(pressuredPass.action === 'pass' || pressuredPass.action === 'lofted_pass');
 });
 
 test('forward-aimed pass never turns backward and attacking striker drives toward goal', () => {
   const players = createInitialPlayers(5, 'balanced', 'balanced', 'solo');
   const ball = createInitialBall();
 
-  // Home striker is furthest forward, facing +X toward away goal; teammates are all behind
   const homeForward = players.find((p) => p.team === 'home' && p.role === 'forward')!;
-  homeForward.x = 12;
+  homeForward.x = 18;
   homeForward.z = 0;
   const homeTeammates = players.filter((p) => p.team === 'home');
 
-  // With forward cone minAlignment = 0.12, should return null rather than picking a defender behind
   const forwardTarget = findBestPassTarget(homeForward, homeTeammates, 1, 0, [], 0.12);
   assert.equal(forwardTarget, null);
 
-  // When away striker is dribbling cleanly toward home goal at x = -8, they should not turn back to pass
   const awayForward = players.find((p) => p.team === 'away' && p.role === 'forward')!;
   awayForward.x = 4;
   awayForward.z = 0;
-  awayForward.dribbleTimer = 1.2;
+  awayForward.dribbleTimer = 1.5;
   ball.x = awayForward.x;
   ball.z = awayForward.z;
   ball.ownerId = awayForward.id;
@@ -234,63 +260,59 @@ test('forward-aimed pass never turns backward and attacking striker drives towar
 });
 
 test('off-ball teammates sprint ahead toward goal for passes instead of trailing behind carrier', () => {
-  // 3v3: human forward carries ball at x = 8, z = 3 -> teammate (#4) must sprint ahead toward +X goal in open lane
   const players3 = createInitialPlayers(3, 'balanced', 'balanced', 'solo');
   const ball3 = createInitialBall();
   const humanFwd = players3.find((p) => p.team === 'home' && p.role === 'forward')!;
   const mate3 = players3.find((p) => p.team === 'home' && p.role === 'defender')!;
-  humanFwd.x = 8;
-  humanFwd.z = 3;
-  ball3.x = 8;
-  ball3.z = 3;
+  humanFwd.x = 12;
+  humanFwd.z = 5;
+  ball3.x = 12;
+  ball3.z = 5;
   ball3.ownerId = humanFwd.id;
   ball3.lastTouchTeam = 'home';
 
-  // Even if isTeamChaser flag were true, teammate of ball owner must NOT chase the carrier
   const mate3Decision = computeBotDecision(mate3, players3, ball3, 'medium', true);
-  assert.ok(mate3Decision.targetX > humanFwd.x + 4, `expected targetX ahead of carrier, got ${mate3Decision.targetX}`);
+  assert.ok(mate3Decision.targetX > humanFwd.x + 5, `expected targetX ahead of carrier, got ${mate3Decision.targetX}`);
   assert.ok(mate3Decision.targetZ < 0, `expected opposite flank lane (< 0), got ${mate3Decision.targetZ}`);
 
-  // 5v5: human forward at x = 6, z = 0 -> primary runner (midfielder #8) pushes ahead of ball
   const players5 = createInitialPlayers(5, 'balanced', 'balanced', 'solo');
   const ball5 = createInitialBall();
   const fwd5 = players5.find((p) => p.team === 'home' && p.role === 'forward')!;
   const mid5 = players5.find((p) => p.team === 'home' && p.role === 'midfielder')!;
-  fwd5.x = 6;
+  fwd5.x = 10;
   fwd5.z = 0;
-  ball5.x = 6;
+  ball5.x = 10;
   ball5.z = 0;
   ball5.ownerId = fwd5.id;
   ball5.lastTouchTeam = 'home';
 
   const mid5Decision = computeBotDecision(mid5, players5, ball5, 'medium', false);
-  assert.ok(mid5Decision.targetX > fwd5.x + 4, `expected mid targetX ahead of ball, got ${mid5Decision.targetX}`);
+  assert.ok(mid5Decision.targetX > fwd5.x + 5, `expected mid targetX ahead of ball, got ${mid5Decision.targetX}`);
 
-  // Symmetric check for away team attacking toward -X
   const awayFwd = players3.find((p) => p.team === 'away' && p.role === 'forward')!;
   const awayMate = players3.find((p) => p.team === 'away' && p.role === 'defender')!;
-  awayFwd.x = -8;
-  awayFwd.z = -3;
-  ball3.x = -8;
-  ball3.z = -3;
+  awayFwd.x = -12;
+  awayFwd.z = -5;
+  ball3.x = -12;
+  ball3.z = -5;
   ball3.ownerId = awayFwd.id;
   ball3.lastTouchTeam = 'away';
 
   const awayMateDecision = computeBotDecision(awayMate, players3, ball3, 'medium', false);
-  assert.ok(awayMateDecision.targetX < awayFwd.x - 4, `expected away runner ahead toward -X goal, got ${awayMateDecision.targetX}`);
+  assert.ok(awayMateDecision.targetX < awayFwd.x - 5, `expected away runner ahead toward -X goal, got ${awayMateDecision.targetX}`);
 });
 
 test('realistic football rules detect offside, penalty box, and reckless rear fouls', () => {
-  assert.equal(isInsidePenaltyBox(PITCH_HALF_X - 4, 2, 'away'), true);
+  assert.equal(isInsidePenaltyBox(PITCH_HALF_X - 5, 3, 'away'), true);
   assert.equal(isInsidePenaltyBox(0, 0, 'away'), false);
-  assert.equal(isInsidePenaltyBox(-PITCH_HALF_X + 4, -3, 'home'), true);
+  assert.equal(isInsidePenaltyBox(-PITCH_HALF_X + 5, -4, 'home'), true);
 
   const players = createInitialPlayers(5, 'balanced', 'balanced', 'solo');
   const homeMid = players.find((p) => p.team === 'home' && p.role === 'midfielder')!;
   const homeFwd = players.find((p) => p.team === 'home' && p.role === 'forward')!;
-  homeMid.x = 6;
-  // Away defenders sit around x = 17, GK at x = 26 -> second-last opponent is 17
-  homeFwd.x = 22;
+  homeMid.x = 10;
+  // Away defenders sit around x = 27, GK at x = 44 -> second-last opponent is 27
+  homeFwd.x = 34;
   const offsides = findOffsidePlayerIds(
     homeMid,
     players.filter((p) => p.team === 'home'),
@@ -299,12 +321,10 @@ test('realistic football rules detect offside, penalty box, and reckless rear fo
   );
   assert.ok(offsides.includes(homeFwd.id));
 
-  // Reckless rear challenge inside away penalty box -> penalty!
-  const carrier = { x: PITCH_HALF_X - 4, z: 1, facing: 0, team: 'home' as const };
-  const tackler = { x: PITCH_HALF_X - 5, z: 1, vx: 6.5, vz: 0, team: 'away' as const };
+  const carrier = { x: PITCH_HALF_X - 5, z: 1, facing: 0, team: 'home' as const };
+  const tackler = { x: PITCH_HALF_X - 6, z: 1, vx: 6.5, vz: 0, team: 'away' as const };
   assert.equal(evaluateTackleFoul(tackler, carrier, 6.5, 0.1), 'penalty');
-  // Clean frontal tackle -> no foul
-  const frontTackler = { x: PITCH_HALF_X - 3, z: 1, vx: -6.5, vz: 0, team: 'away' as const };
+  const frontTackler = { x: PITCH_HALF_X - 4, z: 1, vx: -6.5, vz: 0, team: 'away' as const };
   assert.equal(evaluateTackleFoul(frontTackler, carrier, 6.5, 0.1), null);
 });
 
